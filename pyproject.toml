@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 requires-python = ">=3.12"
 authors = [{ name = "Karl Lundgren", email = "k.github@lundgrens.net" }]
 dependencies = [
-    "apprise==1.11.0",
+    "apprise==2.4.0",
     "numpy==2.5.0",
     "requests==2.34.2",
     "cvxpy==1.9.2",
@@ -30,7 +30,7 @@ rebalance = "rebalance.__main__:main"
 rebalance-monitor = "rebalance.monitor:main"
 
 [dependency-groups]
-dev = ["pytest==9.1.1", "pytest-cov==7.1.0", "ruff==0.15.20", "ty==0.0.55"]
+dev = ["pytest==9.1.1", "pytest-cov==7.1.0", "ruff==0.15.20", "ty==1.4.0"]
 
 [tool.ruff]
 line-length = 88
