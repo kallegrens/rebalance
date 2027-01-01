@@ -27,6 +27,18 @@
 * apply FX conversion cost to cash consolidation
 * handle GBX/GBp subunit currencies
 
+## [0.7.0](https://github.com/kallegrens/rebalance/compare/v0.6.0...v0.7.0) (2027-01-01)
+
+
+### Features
+
+* support excluded rebalancing assets, timing ladder, and drawdown leverage ([1f6c4a0](https://github.com/kallegrens/rebalance/commit/1f6c4a062105bfe33f6219818bce7e9f0723b62f))
+
+
+### Documentation
+
+* document exclusion, timing ladder, and drawdown leverage ([ab989dc](https://github.com/kallegrens/rebalance/commit/ab989dc1be6466fe52921e5f72f8b9809a5ce226))
+
 ## [0.6.0](https://github.com/kallegrens/rebalance/compare/v0.5.2...v0.6.0) (2027-01-01)
 
 
