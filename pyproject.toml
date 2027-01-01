@@ -28,6 +28,7 @@ Homepage = "https://github.com/kallegrens/rebalance"
 [project.scripts]
 rebalance = "rebalance.__main__:main"
 rebalance-monitor = "rebalance.monitor:main"
+rebalance-doctor = "rebalance.doctor:main"
 
 [dependency-groups]
 dev = ["pytest==9.1.1", "pytest-cov==7.1.0", "ruff==0.15.20", "ty==0.0.55"]
