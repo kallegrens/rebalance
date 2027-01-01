@@ -43,6 +43,7 @@ from rebalance.notifications import (
     notify_leverage_action,
     notify_rebalance_trigger,
 )
+from rebalance.rebalance_view import build_rebalance_view, merge_rebalance_view
 from rebalance.rebalancing_helper import (
     DEFAULT_OBJECTIVE,
     OBJECTIVE_ENV_VAR,
@@ -349,16 +350,29 @@ def main() -> None:
         notify_failure(e, context=args.portfolio)
         sys.exit(1)
 
+    excluded_tickers = {
+        asset.ticker
+        for asset in getattr(config, "assets", [])
+        if getattr(asset, "exclude_from_rebalancing", False)
+    }
+    if excluded_tickers:
+        logger.info(
+            "Excluded from rebalancing: {}", ", ".join(sorted(excluded_tickers))
+        )
+
     timing_status = None
     if args.timing or (
         os.environ.get("REBALANCE_TIMING_ENABLED", "0")
         not in {"0", "false", "False", ""}
     ):
         try:
+            timing_reference_value = sum(
+                float(asset.market_value_in(portfolio.common_currency))
+                for ticker, asset in portfolio.assets.items()
+                if ticker not in excluded_tickers
+            )
             timing_status = evaluate_timing_rules(
-                portfolio_value=float(
-                    portfolio.market_value(portfolio.common_currency)
-                ),
+                portfolio_value=timing_reference_value,
                 fetch=True,
             )
             logger.info(
@@ -395,6 +409,7 @@ def main() -> None:
                 lock_non_triggered=args.lock_non_triggered,
                 objective=args.objective,
                 momentum_scores=momentum_scores,
+                excluded_tickers=excluded_tickers,
             )
             max_withdrawal_report = max_withdrawal.to_report()
             _log_max_withdrawal(max_withdrawal_report)
@@ -414,6 +429,7 @@ def main() -> None:
             lock_non_triggered=args.lock_non_triggered,
             objective=args.objective,
             momentum_scores=momentum_scores,
+            excluded_tickers=excluded_tickers,
         )
         withdrawal_report = withdrawal_result.to_report()
         _log_withdrawal_plan(withdrawal_report)
@@ -498,7 +514,7 @@ def main() -> None:
                     cost,
                     withdrawal_result.exchange_history,
                     cash_inclusive_allocation(withdrawal_result.planning_portfolio),
-                    target_allocation,
+                    withdrawal_result.view_targets or target_allocation,
                     plan,
                 )
                 if args.json_path is not None:
@@ -509,7 +525,7 @@ def main() -> None:
                         cost,
                         withdrawal_result.exchange_history,
                         cash_inclusive_allocation(withdrawal_result.planning_portfolio),
-                        target_allocation,
+                        withdrawal_result.view_targets or target_allocation,
                         plan,
                     )
                     report["bands"] = build_band_status_report(statuses)
@@ -553,11 +569,14 @@ def main() -> None:
     )
     _log_financing_adjustment(financing_adjustment)
 
-    statuses = check_bands(planning_portfolio, target_allocation, band_settings)
+    rebalance_portfolio, rebalance_targets = build_rebalance_view(
+        planning_portfolio, target_allocation, excluded_tickers
+    )
+    statuses = check_bands(rebalance_portfolio, rebalance_targets, band_settings)
     triggers = _log_band_statuses(statuses)
 
     if triggers:
-        momentum_scores = _momentum_scores_for_portfolio(planning_portfolio, config)
+        momentum_scores = _momentum_scores_for_portfolio(rebalance_portfolio, config)
         logger.warning(
             "REBALANCE NOTIFICATION SIGNAL: {} asset(s) outside bands "
             "(notification channel not yet configured)",
@@ -571,16 +590,16 @@ def main() -> None:
                 "included_in_trade_plan"
             ):
                 plan = build_band_rebalance_plan(
-                    planning_portfolio,
-                    target_allocation,
+                    rebalance_portfolio,
+                    rebalance_targets,
                     statuses,
                     lock_non_triggered=args.lock_non_triggered,
                     financing_adjustment=financing_adjustment,
                     momentum_scores=momentum_scores,
                 )
 
-            new_units, prices, exchange_history = planning_portfolio.band_rebalance(
-                target_allocation,
+            new_units, prices, exchange_history = rebalance_portfolio.band_rebalance(
+                rebalance_targets,
                 statuses,
                 verbose=True,
                 lock_non_triggered=args.lock_non_triggered,
@@ -589,14 +608,19 @@ def main() -> None:
                 momentum_scores=momentum_scores,
             )
 
+            reporting_portfolio = (
+                planning_portfolio
+                if rebalance_portfolio is planning_portfolio
+                else merge_rebalance_view(planning_portfolio, rebalance_portfolio)
+            )
             leverage_report = build_leverage_report(
-                planning_portfolio,
+                reporting_portfolio,
                 config,
                 basis="post_rebalance",
                 margin_debt_delta=financing_adjustment["margin_debt_delta"],
             )
             trade_previews = _build_notification_trade_previews(
-                planning_portfolio,
+                rebalance_portfolio,
                 new_units,
                 prices,
             )
@@ -617,13 +641,13 @@ def main() -> None:
                     ticker: prices[ticker][0] * new_units[ticker] for ticker in prices
                 }
                 report = build_band_rebalance_report(
-                    planning_portfolio,
+                    rebalance_portfolio,
                     new_units,
                     prices,
                     cost,
                     exchange_history,
-                    cash_inclusive_allocation(planning_portfolio),
-                    target_allocation,
+                    cash_inclusive_allocation(rebalance_portfolio),
+                    rebalance_targets,
                     plan,
                 )
                 report["bands"] = build_band_status_report(statuses)

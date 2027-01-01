@@ -36,6 +36,8 @@ class LeverageConfig(BaseModel):
     policy: str = "advanced_portfolio_article"
     margin_debt: list[DebtConfig] = []
     target_leverage: float = Field(default=1.41, ge=1.0)
+    target_mode: Literal["fixed", "drawdown"] = "fixed"
+    drawdown_buffer_pct: float = Field(default=8.0, ge=0.0, lt=100.0)
     drawdown_from_ath_pct: float | None = Field(default=None, ge=0.0)
     drawdown_threshold_pct: float = Field(default=11.0, ge=0.0)
     discount_limit_pct_of_lending_value: float = Field(default=40.0, ge=0.0, le=100.0)
@@ -74,6 +76,7 @@ class AssetConfig(BaseModel):
     name: str | None = None
     isin: str | None = None
     volatility: float | None = Field(default=None, ge=1.0, le=100.0)
+    exclude_from_rebalancing: bool = False
     volatility_source: str | None = None
     volatility_asof: str | None = None
     band_sigma: float = Field(default=2.0, gt=0.0)

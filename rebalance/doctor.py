@@ -22,6 +22,7 @@ from rebalance.leverage import build_leverage_report
 from rebalance.loader import load_portfolio, load_portfolio_config
 from rebalance.logging_setup import setup_logging
 from rebalance.momentum import compute_momentum_scores
+from rebalance.rebalance_view import build_rebalance_view
 from rebalance.timing import evaluate_timing_rules
 
 
@@ -106,8 +107,33 @@ def build_doctor_report(
     portfolio, target_allocation = load_portfolio(portfolio_path)
     config = load_portfolio_config(portfolio_path)
     band_settings = band_settings_by_ticker(config.assets)
-    statuses = check_bands(portfolio, target_allocation, band_settings)
+    excluded_tickers = {
+        asset.ticker
+        for asset in config.assets
+        if getattr(asset, "exclude_from_rebalancing", False)
+    }
+    rebalance_portfolio, rebalance_targets = build_rebalance_view(
+        portfolio, target_allocation, excluded_tickers
+    )
+    statuses = check_bands(rebalance_portfolio, rebalance_targets, band_settings)
     leverage = build_leverage_report(portfolio, config, basis="current")
+    total_value = float(portfolio.value(portfolio.common_currency))
+    excluded_assets = [
+        {
+            "ticker": ticker,
+            "name": getattr(asset, "name", None),
+            "current_pct": (
+                float(asset.market_value_in(portfolio.common_currency))
+                / total_value
+                * 100.0
+                if total_value > 0
+                else 0.0
+            ),
+            "target_pct": target_allocation.get(ticker, 0.0),
+        }
+        for ticker, asset in portfolio.assets.items()
+        if ticker in excluded_tickers
+    ]
 
     momentum_scores: dict[str, float] = {}
     if include_momentum:
@@ -124,10 +150,13 @@ def build_doctor_report(
     timing = None
     if include_timing:
         try:
+            timing_reference_value = sum(
+                float(asset.market_value_in(portfolio.common_currency))
+                for ticker, asset in portfolio.assets.items()
+                if ticker not in excluded_tickers
+            )
             timing = evaluate_timing_rules(
-                portfolio_value=float(
-                    portfolio.market_value(portfolio.common_currency)
-                ),
+                portfolio_value=timing_reference_value,
                 fetch=True,
             )
         except Exception as exc:  # noqa: BLE001
@@ -137,6 +166,7 @@ def build_doctor_report(
     total_target = sum(a.target_allocation for a in config.assets)
     asset_status = []
     for status in statuses:
+        asset = portfolio.assets.get(status.ticker)
         distance_sigma = None
         if status.target_pct > 0 and status.volatility_pct > 0:
             distance_sigma = (
@@ -161,6 +191,8 @@ def build_doctor_report(
                 "triggered": status.triggered,
                 "direction": status.direction,
                 "momentum": momentum_scores.get(status.ticker),
+                "price": getattr(asset, "price", None),
+                "price_currency": getattr(asset, "currency", None),
             }
         )
 
@@ -175,6 +207,8 @@ def build_doctor_report(
             "zero_target_assets": [
                 a.ticker for a in config.assets if a.target_allocation == 0.0
             ],
+            "excluded_from_rebalancing": sorted(excluded_tickers),
+            "excluded_assets": excluded_assets,
             "missing_from_config": [
                 t
                 for t in portfolio.assets
@@ -198,6 +232,11 @@ def _render_text(report: dict[str, Any]) -> None:
     )
     if portfolio["zero_target_assets"]:
         print(f"Zero-target assets: {', '.join(portfolio['zero_target_assets'])}")
+    if portfolio.get("excluded_from_rebalancing"):
+        print(
+            "Excluded from rebalancing: "
+            + ", ".join(portfolio["excluded_from_rebalancing"])
+        )
     if portfolio["missing_from_config"]:
         print(
             f"Assets in portfolio not in config: {', '.join(portfolio['missing_from_config'])}"

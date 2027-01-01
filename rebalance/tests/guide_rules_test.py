@@ -15,6 +15,7 @@ from rebalance.band_targets import build_band_rebalance_plan
 from rebalance.leverage import build_leverage_report
 from rebalance.momentum import momentum_from_history
 from rebalance.money import Price
+from rebalance.rebalance_view import build_rebalance_view, merge_rebalance_view
 from rebalance.schemas import PortfolioConfig
 from rebalance.state import should_notify_trigger
 from rebalance.timing import (
@@ -213,3 +214,115 @@ def test_bh_macro_not_plus_approved_but_has_collateral_value():
     assert report["approved_holdings_value"] == pytest.approx(500.0)
     assert report["weighted_lending_value_pct"] == pytest.approx(77.5)
     assert report["portfolio_lending_value"] == pytest.approx(775.0)
+
+
+def test_excluded_asset_is_removed_from_rebalance_view_and_merged_back():
+    p = _portfolio({"CORE": 96.0, "VOL": 4.0})
+    view, targets = build_rebalance_view(p, {"CORE": 96.0, "VOL": 4.0}, {"VOL"})
+
+    assert "VOL" not in view.assets
+    assert targets == pytest.approx({"CORE": 100.0})
+
+    view.assets["CORE"].quantity = 100.0
+    merged = merge_rebalance_view(p, view)
+    assert merged.assets["VOL"].quantity == pytest.approx(4.0)
+    assert merged.assets["CORE"].quantity == pytest.approx(100.0)
+
+
+def test_vix_rule_step_ladder_and_daily_high_low():
+    state = _update_vix_rule(
+        {}, portfolio_value=100.0, vix=15.0, vix_high=16.0, vix_low=14.0, now=1.0
+    )
+    state = _update_vix_rule(
+        state,
+        portfolio_value=108.0,
+        vix=15.0,
+        vix_high=16.0,
+        vix_low=14.0,
+        now=2.0,
+    )
+    assert state["stage"] == "buy"
+    assert state["steps_bought"] == 1
+    assert state["suggested_allocation_pct"] == 1.0
+
+    state = _update_vix_rule(
+        state,
+        portfolio_value=109.0,
+        vix=15.0,
+        vix_high=16.0,
+        vix_low=14.0,
+        now=3.0,
+    )
+    assert state["steps_bought"] == 2
+    assert state["suggested_allocation_pct"] == 2.0
+
+    state = _update_vix_rule(
+        state,
+        portfolio_value=104.0,
+        vix=35.0,
+        vix_high=36.0,
+        vix_low=20.0,
+        now=4.0,
+    )
+    assert state["stage"] == "half_sold"
+
+
+def test_drawdown_driven_leverage_target_uses_bracket_and_buffer():
+    config = PortfolioConfig.model_validate(
+        {
+            "name": "test",
+            "common_currency": "SEK",
+            "leverage": {
+                "margin_debt": {"amount": 200.0, "currency": "SEK"},
+                "target_leverage": 1.41,
+                "target_mode": "drawdown",
+                "drawdown_from_ath_pct": 0.0,
+                "drawdown_buffer_pct": 8.0,
+            },
+            "assets": [
+                {
+                    "ticker": "AAA",
+                    "quantity": 1,
+                    "target_allocation": 60.0,
+                    "lending_value": 70.0,
+                    "extended_lending_value": 85.0,
+                    "instrument_type": "other",
+                },
+                {
+                    "ticker": "BBB",
+                    "quantity": 1,
+                    "target_allocation": 40.0,
+                    "lending_value": 80.0,
+                    "extended_lending_value": 90.0,
+                    "instrument_type": "other",
+                },
+            ],
+        }
+    )
+
+    class FakeAsset:
+        def __init__(self, ticker, value):
+            self.ticker = ticker
+            self.value = value
+            self.name = ticker
+
+        def market_value_in(self, _currency):
+            return self.value
+
+    class FakePortfolio:
+        common_currency = "SEK"
+        assets = {"AAA": FakeAsset("AAA", 600.0), "BBB": FakeAsset("BBB", 400.0)}
+        cash = {}
+
+        def market_value(self, _currency):
+            return 1000.0
+
+        def cash_value(self, _currency):
+            return 0.0
+
+    report = build_leverage_report(FakePortfolio(), config)
+    b = report["bracket_max_borrowing_ratio_pct"] / 100.0
+    expected = 1.0 / (1.0 - b * (1.0 - 0.08))
+    assert report["target_mode"] == "drawdown"
+    assert report["target_leverage"] == pytest.approx(expected)
+    assert report["configured_target_leverage"] == pytest.approx(1.41)

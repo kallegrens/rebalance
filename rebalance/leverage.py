@@ -364,7 +364,17 @@ def build_leverage_report(
     )
     current_leverage = gross_portfolio_value / equity
     current_borrowing_ratio = margin_debt / gross_portfolio_value
-    target_debt = (leverage.target_leverage - 1.0) * equity
+    target_leverage = leverage.target_leverage
+    if leverage.target_mode == "drawdown":
+        if bracket_max_borrowing_ratio > 0.0 and bracket_max_borrowing_ratio < 1.0:
+            drawdown = (leverage.drawdown_from_ath_pct or 0.0) / 100.0
+            remaining_buffer = max(0.0, leverage.drawdown_buffer_pct / 100.0 - drawdown)
+            target_leverage = 1.0 / (
+                1.0 - bracket_max_borrowing_ratio * (1.0 - remaining_buffer)
+            )
+        else:
+            target_leverage = leverage.target_leverage
+    target_debt = (target_leverage - 1.0) * equity
     debt_delta_to_target = target_debt - margin_debt
     headroom_to_bracket = bracket_credit_limit - margin_debt
     action, recommended_debt_delta, reason = _action_report(
@@ -397,7 +407,10 @@ def build_leverage_report(
         "debt_basis": "projected" if abs(margin_debt_delta) > 1e-9 else "configured",
         "equity": equity,
         "current_leverage": current_leverage,
-        "target_leverage": leverage.target_leverage,
+        "target_leverage": target_leverage,
+        "configured_target_leverage": leverage.target_leverage,
+        "target_mode": leverage.target_mode,
+        "drawdown_buffer_pct": leverage.drawdown_buffer_pct,
         "target_debt": target_debt,
         "debt_delta_to_target": debt_delta_to_target,
         "recommended_debt_delta": recommended_debt_delta,

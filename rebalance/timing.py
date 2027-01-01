@@ -54,11 +54,19 @@ def _fetch_fred_last(series_id: str) -> float | None:
     return None
 
 
-def _fetch_vix_last() -> float | None:
+def _fetch_vix_indicators() -> dict[str, float | None]:
     history = yf.Ticker(VIX_TICKER).history(period="5d", auto_adjust=True)
     if history is None or history.empty:
-        return None
-    return float(history["Close"].dropna().iloc[-1])
+        return {"vix": None, "vix_high": None, "vix_low": None}
+    row = history.iloc[-1]
+    close = row.get("Close")
+    high = row.get("High", close)
+    low = row.get("Low", close)
+    return {
+        "vix": float(close) if close is not None else None,
+        "vix_high": float(high) if high is not None else None,
+        "vix_low": float(low) if low is not None else None,
+    }
 
 
 def fetch_indicators() -> dict[str, float | None]:
@@ -66,16 +74,21 @@ def fetch_indicators() -> dict[str, float | None]:
         "real_yield_10y": None,
         "hy_spread": None,
         "vix": None,
+        "vix_high": None,
+        "vix_low": None,
     }
     for key, fetcher in (
         ("real_yield_10y", lambda: _fetch_fred_last(REAL_YIELD_TICKER)),
         ("hy_spread", lambda: _fetch_fred_last(HY_SPREAD_TICKER)),
-        ("vix", _fetch_vix_last),
     ):
         try:
             indicators[key] = fetcher()
         except Exception as exc:  # noqa: BLE001 - best-effort external data
             logger.debug("Timing indicator {} fetch failed: {}", key, exc)
+    try:
+        indicators.update(_fetch_vix_indicators())
+    except Exception as exc:  # noqa: BLE001 - best-effort external data
+        logger.debug("VIX indicators fetch failed: {}", exc)
     return indicators
 
 
@@ -129,6 +142,10 @@ def _update_vix_rule(
     *,
     portfolio_value: float | None,
     vix: float | None,
+    vix_high: float | None = None,
+    vix_low: float | None = None,
+    max_steps: int = 4,
+    step_size_pct: float = 1.0,
     now: float | None = None,
 ) -> dict[str, Any]:
     state = dict(previous)
@@ -136,6 +153,13 @@ def _update_vix_rule(
     state.setdefault("ath_date", None)
     state.setdefault("stage", "idle")
     state.setdefault("peak_value", None)
+    state.setdefault("steps_bought", 0)
+    state.setdefault("max_steps", max_steps)
+    state.setdefault("step_size_pct", step_size_pct)
+    if vix_high is None:
+        vix_high = vix
+    if vix_low is None:
+        vix_low = vix
     timestamp = time.time() if now is None else now
 
     if portfolio_value is not None and portfolio_value > 0:
@@ -153,6 +177,7 @@ def _update_vix_rule(
             state["ath_date"] = datetime.fromtimestamp(timestamp, tz=UTC).isoformat()
             state["peak_value"] = portfolio_value
             state["stage"] = "idle"
+            state["steps_bought"] = 0
         if state.get("stage") in {"buy", "half_sold"}:
             state["peak_value"] = max(
                 float(state.get("peak_value") or portfolio_value), portfolio_value
@@ -161,28 +186,48 @@ def _update_vix_rule(
     stage = state.get("stage", "idle")
     ath_value = state.get("ath_value")
     signals: list[str] = []
+    steps_bought = int(state.get("steps_bought") or 0)
+    max_steps = int(state.get("max_steps") or max_steps)
+    step_size_pct = float(state.get("step_size_pct") or step_size_pct)
 
     if portfolio_value is not None and ath_value and vix is not None:
         gain_since_ath = portfolio_value / float(ath_value) - 1.0
-        if stage == "idle" and gain_since_ath > 0.07 and (vix < 20.0 or vix < 12.0):
-            state["stage"] = "buy"
-            state["peak_value"] = portfolio_value
-            signals.append("buy_long_vol")
-        elif stage in {"buy", "half_sold"}:
+        if stage in {"idle", "buy"} and steps_bought < max_steps:
+            next_threshold = 0.07 + 0.01 * steps_bought
+            if gain_since_ath > next_threshold and (
+                vix_low is not None and (vix_low < 20.0 or vix_low < 12.0)
+            ):
+                steps_bought += 1
+                state["steps_bought"] = steps_bought
+                state["stage"] = "buy"
+                state["peak_value"] = portfolio_value
+                signals.append("buy_long_vol")
+                state["suggested_allocation_pct"] = round(
+                    steps_bought * step_size_pct, 2
+                )
+        if stage in {"buy", "half_sold"}:
             peak = float(state.get("peak_value") or portfolio_value)
             drawdown = portfolio_value / peak - 1.0
-            if drawdown <= -0.07 and (vix > 45.0 or vix > 60.0):
+            if drawdown <= -0.07 and (
+                vix_high is not None and (vix_high > 45.0 or vix_high > 60.0)
+            ):
                 state["stage"] = "fully_sold"
+                state["steps_bought"] = 0
                 signals.append("sell_all_long_vol")
-            elif drawdown <= -0.04 and (vix > 30.0 or vix > 40.0):
+            elif drawdown <= -0.04 and (
+                vix_high is not None and (vix_high > 30.0 or vix_high > 40.0)
+            ):
                 if stage == "buy":
                     state["stage"] = "half_sold"
                     signals.append("sell_half_long_vol")
                 elif drawdown <= -0.07:
                     state["stage"] = "fully_sold"
+                    state["steps_bought"] = 0
                     signals.append("sell_all_long_vol")
 
     state["vix"] = vix
+    state["vix_high"] = vix_high
+    state["vix_low"] = vix_low
     state["signals"] = signals
     state["portfolio_value"] = portfolio_value
     state["updated_at"] = datetime.fromtimestamp(timestamp, tz=UTC).isoformat()
@@ -213,6 +258,8 @@ def evaluate_timing_rules(
         timing.get("vix") or {},
         portfolio_value=portfolio_value,
         vix=indicators.get("vix"),
+        vix_high=indicators.get("vix_high"),
+        vix_low=indicators.get("vix_low"),
         now=now,
     )
     state["timing"] = timing

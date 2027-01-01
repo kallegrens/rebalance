@@ -10,6 +10,7 @@ from loguru import logger
 from rebalance.band_checker import BandSettings, check_bands
 from rebalance.band_targets import build_band_rebalance_plan
 from rebalance.leverage import build_leverage_report
+from rebalance.rebalance_view import build_rebalance_view, merge_rebalance_view
 
 DEFAULT_WITHDRAWAL_TOLERANCE = 1.0
 DEFAULT_MAX_WITHDRAWAL_TOLERANCE = 1000.0
@@ -51,6 +52,7 @@ class WithdrawalPlanningResult:
     financing_adjustment: dict[str, Any] | None = None
     triggered_count: int = 0
     trade_plan_built: bool = False
+    view_targets: dict[str, float] | None = None
 
     @property
     def margin_debt_delta(self) -> float:
@@ -300,6 +302,7 @@ def _run_withdrawal_trial(
     tolerance: float,
     iteration: int,
     momentum_scores: Mapping[str, float] | None = None,
+    excluded_tickers: set[str] | None = None,
 ) -> WithdrawalPlanningResult:
     trial = _portfolio_for_trial(
         portfolio, request, repayment_amount, tolerance=tolerance
@@ -315,9 +318,12 @@ def _run_withdrawal_trial(
         iterations=iteration,
         tolerance=tolerance,
     )
-    statuses = check_bands(trial, target_allocation, band_settings)
+    trial_view, view_targets = build_rebalance_view(
+        trial, target_allocation, excluded_tickers or set()
+    )
+    statuses = check_bands(trial_view, view_targets, band_settings)
     triggers = [status for status in statuses if status.triggered]
-    cash_shortfall = float(trial.cash_value(request.currency)) < -tolerance
+    cash_shortfall = float(trial_view.cash_value(request.currency)) < -tolerance
     should_build_trade_plan = bool(triggers) or cash_shortfall
     plan = None
     new_units = None
@@ -326,8 +332,8 @@ def _run_withdrawal_trial(
 
     if should_build_trade_plan:
         plan = build_band_rebalance_plan(
-            trial,
-            dict(target_allocation),
+            trial_view,
+            dict(view_targets),
             statuses,
             lock_non_triggered=lock_non_triggered,
             financing_adjustment=financing_adjustment,
@@ -336,8 +342,8 @@ def _run_withdrawal_trial(
         )
         logger.disable("rebalance.portfolio")
         try:
-            new_units, prices, exchange_history = trial.band_rebalance(
-                dict(target_allocation),
+            new_units, prices, exchange_history = trial_view.band_rebalance(
+                dict(view_targets),
                 statuses,
                 verbose=False,
                 lock_non_triggered=lock_non_triggered,
@@ -348,8 +354,11 @@ def _run_withdrawal_trial(
         finally:
             logger.enable("rebalance.portfolio")
 
+    reporting_portfolio = (
+        trial if trial_view is trial else merge_rebalance_view(trial, trial_view)
+    )
     leverage_report = build_leverage_report(
-        trial,
+        reporting_portfolio,
         config,
         basis="post_rebalance" if should_build_trade_plan else "post_withdrawal",
         margin_debt_delta=-repayment_amount,
@@ -361,7 +370,7 @@ def _run_withdrawal_trial(
         repayment_amount=repayment_amount,
         iterations=iteration,
         tolerance=tolerance,
-        planning_portfolio=trial,
+        planning_portfolio=trial_view,
         statuses=statuses,
         plan=plan,
         new_units=new_units,
@@ -371,6 +380,7 @@ def _run_withdrawal_trial(
         financing_adjustment=financing_adjustment,
         triggered_count=len(triggers),
         trade_plan_built=should_build_trade_plan,
+        view_targets=view_targets,
     )
 
 
@@ -387,6 +397,7 @@ def plan_withdrawal(
     tolerance: float = DEFAULT_WITHDRAWAL_TOLERANCE,
     max_iterations: int = DEFAULT_REPAYMENT_ITERATIONS,
     momentum_scores: Mapping[str, float] | None = None,
+    excluded_tickers: set[str] | None = None,
 ) -> WithdrawalPlanningResult:
     """Plan a withdrawal and any repayment needed for post-trade leverage safety."""
     current_report = current_leverage_report or build_leverage_report(
@@ -428,6 +439,7 @@ def plan_withdrawal(
                 tolerance=tolerance,
                 iteration=iteration,
                 momentum_scores=momentum_scores,
+                excluded_tickers=excluded_tickers,
             )
         except Exception as exc:
             return WithdrawalPlanningResult(
@@ -505,6 +517,7 @@ def compute_max_withdrawal(
     tolerance: float = DEFAULT_MAX_WITHDRAWAL_TOLERANCE,
     max_iterations: int = DEFAULT_MAX_WITHDRAWAL_ITERATIONS,
     momentum_scores: Mapping[str, float] | None = None,
+    excluded_tickers: set[str] | None = None,
 ) -> MaxWithdrawalResult:
     """Return the largest no-new-credit withdrawal found by binary search."""
     currency = portfolio.common_currency
@@ -550,6 +563,7 @@ def compute_max_withdrawal(
             objective=objective,
             tolerance=DEFAULT_WITHDRAWAL_TOLERANCE,
             momentum_scores=momentum_scores,
+            excluded_tickers=excluded_tickers,
         )
         if result.feasible:
             low = candidate
