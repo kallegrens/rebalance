@@ -85,12 +85,12 @@ class TestCheckBands:
 
     def test_exactly_at_upper_band_boundary_triggers(self):
         """Asset exactly at the upper band boundary is triggered."""
-        # target 10%, vol 10%, default sigma 1.5 → upper_band = 11.5%
-        # Need current = 11.5% exactly: asset value = 11.5, rest = 88.5 → total 100
+        # target 10%, vol 10%, default sigma 2.0 → upper_band = 12.0%
+        # Need current = 12.0% exactly: asset value = 12.0, rest = 88.0 → total 100
         p = _make_portfolio(
             [
-                ("AAAA", 11.5, 1.0, None),  # $11.5
-                ("BBBB", 88.5, 1.0, None),  # $88.5 → total $100
+                ("AAAA", 12.0, 1.0, None),  # $12.0
+                ("BBBB", 88.0, 1.0, None),  # $88.0 → total $100
             ]
         )
         target = {"AAAA": 10.0, "BBBB": 90.0}
@@ -104,7 +104,7 @@ class TestCheckBands:
 
     def test_tolerance_bands_computed_correctly(self):
         """Default tolerance bands are the midpoint between target and band edge."""
-        # target 5.5%, vol 10%, sigma 1.5
+        # target 5.5%, vol 10%, sigma 2.0
         p = _make_portfolio(
             [
                 ("IRIS", 55, 1.0, "Captor Iris Bond"),  # $55
@@ -121,10 +121,10 @@ class TestCheckBands:
         assert s.band_sigma == pytest.approx(DEFAULT_BAND_SIGMA)
         assert s.lower_band_sigma == pytest.approx(DEFAULT_BAND_SIGMA)
         assert s.upper_band_sigma == pytest.approx(DEFAULT_BAND_SIGMA)
-        assert s.upper_band == pytest.approx(6.325)
-        assert s.lower_band == pytest.approx(4.675)
-        assert s.upper_tolerance == pytest.approx(5.9125)
-        assert s.lower_tolerance == pytest.approx(5.0875)
+        assert s.upper_band == pytest.approx(6.6)
+        assert s.lower_band == pytest.approx(4.4)
+        assert s.upper_tolerance == pytest.approx(6.05)
+        assert s.lower_tolerance == pytest.approx(4.95)
 
     def test_symmetric_band_sigma_override(self):
         """A per-asset band_sigma override widens both sides symmetrically."""

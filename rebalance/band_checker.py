@@ -23,7 +23,8 @@ from loguru import logger
 
 from .portfolio import Portfolio
 
-DEFAULT_BAND_SIGMA = 1.5
+DEFAULT_BAND_SIGMA = 2.0
+DEFAULT_TOLERANCE_FRACTION = 0.5
 
 
 @dataclass(frozen=True)
@@ -31,11 +32,14 @@ class BandSettings:
     """Band configuration for a single asset.
 
     ``band_sigma`` is the default symmetric multiplier. ``lower_band_sigma`` and
-    ``upper_band_sigma`` override it per side when provided.
+    ``upper_band_sigma`` override it per side when provided. ``tolerance_fraction``
+    is the fraction of the distance from target to the outer band at which a
+    triggered rebalance stops (0.5 = midpoint, 0.25 = Grundportföljen, etc.).
     """
 
     volatility_pct: float
     band_sigma: float = DEFAULT_BAND_SIGMA
+    tolerance_fraction: float = DEFAULT_TOLERANCE_FRACTION
     lower_band_sigma: float | None = None
     upper_band_sigma: float | None = None
 
@@ -62,6 +66,9 @@ def band_settings_by_ticker(assets) -> dict[str, BandSettings | None]:
         settings[asset.ticker] = BandSettings(
             volatility_pct=float(volatility_pct),
             band_sigma=float(getattr(asset, "band_sigma", DEFAULT_BAND_SIGMA)),
+            tolerance_fraction=float(
+                getattr(asset, "tolerance_fraction", DEFAULT_TOLERANCE_FRACTION)
+            ),
             lower_band_sigma=(
                 float(lower_band_sigma) if lower_band_sigma is not None else None
             ),
@@ -88,6 +95,7 @@ class BandStatus:
     upper_band: float
     lower_tolerance: float
     upper_tolerance: float
+    tolerance_fraction: float
     triggered: bool
     direction: Literal["above", "below"] | None
 
@@ -152,8 +160,9 @@ def check_bands(
 
         upper_band = target_pct * (1.0 + vol_decimal * upper_sigma)
         lower_band = target_pct * (1.0 - vol_decimal * lower_sigma)
-        upper_tolerance = (target_pct + upper_band) / 2.0
-        lower_tolerance = (target_pct + lower_band) / 2.0
+        tolerance_fraction = settings.tolerance_fraction
+        upper_tolerance = target_pct + tolerance_fraction * (upper_band - target_pct)
+        lower_tolerance = target_pct + tolerance_fraction * (lower_band - target_pct)
 
         if target_pct == 0.0:
             triggered = current_pct > 1e-9
@@ -183,6 +192,7 @@ def check_bands(
                 upper_band=upper_band,
                 lower_tolerance=lower_tolerance,
                 upper_tolerance=upper_tolerance,
+                tolerance_fraction=tolerance_fraction,
                 triggered=triggered,
                 direction=direction,
             )

@@ -6,6 +6,13 @@ import pytest
 from rebalance.money import Price, _cached_fx_rate
 
 
+@pytest.fixture(autouse=True)
+def isolate_monitor_state(tmp_path, monkeypatch):
+    """Keep notification/timing state isolated per test."""
+    monkeypatch.setenv("REBALANCE_STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setenv("REBALANCE_TIMING_ENABLED", "0")
+
+
 @pytest.fixture
 def project_root() -> Path:
     """Absolute path to the project root (contains portfolios/)."""

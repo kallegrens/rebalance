@@ -1,14 +1,27 @@
 """Helpers for rebalance target planning.
 
-Normal rebalancing and band-aware rebalancing now share the same plan shape.
-Band mode adds constraints and display metadata; full mode uses the same plan
-contract with empty constraints.
+Normal rebalancing and band-aware rebalancing share the same plan shape.  Band
+mode follows the Patreon Advanced-portfolio rules:
+
+* a triggered asset is moved to its tolerance band;
+* freed cash is allocated to the best-momentum fund plus the most-underweight
+  fund (excluding the triggering fund), proportionally to current weights;
+* a lower-band trigger is funded by selling the worst-momentum fund plus the
+  most-overweight fund, proportionally to current weights;
+* recipient caps prevent pushing the momentum fund above its upper band or the
+  underweight fund above its target.
+
+When momentum scores are unavailable the planner falls back to the most
+underweight / most overweight assets, which the guide explicitly allows.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+_EPS = 1e-9
 
 
 @dataclass(frozen=True)
@@ -25,6 +38,8 @@ class RebalancePlan:
     status_by_ticker: dict[str, Any] = field(default_factory=dict)
     financing_adjustment: dict[str, Any] | None = None
     withdrawal_plan: dict[str, Any] | None = None
+    momentum_scores: dict[str, float] = field(default_factory=dict)
+    selected_recipients: dict[str, str] = field(default_factory=dict)
 
 
 BandRebalancePlan = RebalancePlan
@@ -93,76 +108,6 @@ def cash_inclusive_allocation(portfolio) -> dict[str, float]:
     return cash_inclusive
 
 
-def initial_effective_targets(
-    assets,
-    target_allocation: dict[str, float],
-    statuses: dict[str, Any],
-    cash_inclusive_allocation: dict[str, float],
-) -> dict[str, float]:
-    """Choose the first target for each asset before residual allocation."""
-    targets: dict[str, float] = {}
-    for ticker, asset in assets.items():
-        status = statuses.get(ticker)
-        target = target_allocation[ticker]
-
-        if target == 0.0:
-            targets[ticker] = 0.0
-        elif asset.quantity == 0:
-            targets[ticker] = target
-        elif status is not None and status.direction == "above":
-            targets[ticker] = status.upper_tolerance
-        elif status is not None and status.direction == "below":
-            targets[ticker] = status.lower_tolerance
-        else:
-            targets[ticker] = cash_inclusive_allocation[ticker]
-
-    return targets
-
-
-def _reduce_targets(
-    targets: dict[str, float],
-    tickers: list[str],
-    amount: float,
-    floors: dict[str, float] | None = None,
-) -> dict[str, float]:
-    """Reduce targets by equal normalized distance toward their floors."""
-    floors = floors or {}
-    result = dict(targets)
-    remaining = {
-        ticker for ticker in tickers if result[ticker] > floors.get(ticker, 0.0) + 1e-9
-    }
-    remaining_amount = amount
-
-    while remaining_amount > 1e-9 and remaining:
-        capacities = {
-            ticker: result[ticker] - floors.get(ticker, 0.0) for ticker in remaining
-        }
-        total_capacity = sum(capacities.values())
-        if total_capacity <= 1e-9:
-            break
-
-        normalized_move = min(1.0, remaining_amount / total_capacity)
-        applied_total = 0.0
-        for ticker in list(remaining):
-            reduction = capacities[ticker] * normalized_move
-            floor = floors.get(ticker, 0.0)
-            result[ticker] -= reduction
-            applied_total += reduction
-            if result[ticker] <= floor + 1e-9:
-                result[ticker] = floor
-                remaining.remove(ticker)
-
-        if applied_total <= 1e-9:
-            break
-        remaining_amount -= applied_total
-
-    return result
-
-
-def _target_excess(targets: dict[str, float]) -> float:
-    return sum(targets.values()) - 100.0
-
-
 def forced_liquidation_trades(assets, target_allocation: dict[str, float]):
     """Return exact trades required to wind target-zero positions down."""
     return {
@@ -172,98 +117,338 @@ def forced_liquidation_trades(assets, target_allocation: dict[str, float]):
     }
 
 
-def _increase_targets(
-    targets: dict[str, float],
-    tickers: list[str],
+def _allocate_with_caps(
     amount: float,
-    ceilings: dict[str, float],
-) -> dict[str, float]:
-    """Increase targets by equal normalized distance toward their ceilings."""
-    result = dict(targets)
-    remaining = {
-        ticker for ticker in tickers if result[ticker] < ceilings[ticker] - 1e-9
+    candidates: list[tuple[str, float, float]],
+) -> tuple[dict[str, float], float]:
+    """Allocate *amount* across ``(ticker, cap, weight)`` candidates.
+
+    Returns ``(allocations, leftover)``.  Allocation is proportional to weight
+    and respects each candidate's cap.
+    """
+    allocations: dict[str, float] = {}
+    remaining = max(0.0, amount)
+    remaining_caps = {
+        ticker: max(0.0, cap) for ticker, cap, _weight in candidates if cap > _EPS
     }
-    remaining_amount = amount
+    weights = {ticker: max(0.0, weight) for ticker, _cap, weight in candidates}
 
-    while remaining_amount > 1e-9 and remaining:
-        capacities = {ticker: ceilings[ticker] - result[ticker] for ticker in remaining}
-        total_capacity = sum(capacities.values())
-        if total_capacity <= 1e-9:
+    while remaining > _EPS and remaining_caps:
+        total_weight = sum(weights.get(ticker, 0.0) for ticker in remaining_caps)
+        if total_weight <= _EPS:
+            weights = {ticker: 1.0 for ticker in remaining_caps}
+            total_weight = float(len(remaining_caps))
+
+        moved = 0.0
+        for ticker in list(remaining_caps):
+            share = remaining * weights[ticker] / total_weight
+            take = min(share, remaining_caps[ticker])
+            if take <= _EPS:
+                continue
+            allocations[ticker] = allocations.get(ticker, 0.0) + take
+            remaining_caps[ticker] -= take
+            moved += take
+            if remaining_caps[ticker] <= _EPS:
+                del remaining_caps[ticker]
+        if moved <= _EPS:
             break
+        remaining -= moved
 
-        normalized_move = min(1.0, remaining_amount / total_capacity)
-        applied_total = 0.0
-        for ticker in list(remaining):
-            addition = capacities[ticker] * normalized_move
-            result[ticker] += addition
-            applied_total += addition
-            if result[ticker] >= ceilings[ticker] - 1e-9:
-                result[ticker] = ceilings[ticker]
-                remaining.remove(ticker)
-
-        if applied_total <= 1e-9:
-            break
-        remaining_amount -= applied_total
-
-    return result
+    return allocations, remaining
 
 
-def _residual_target_floors(
-    tickers: list[str], statuses: dict[str, Any]
-) -> dict[str, float]:
-    """Return lower feasible targets for residual allocation recipients."""
-    floors = {}
-    for ticker in tickers:
-        status = statuses.get(ticker)
-        floors[ticker] = max(0.0, status.lower_band) if status is not None else 0.0
-    return floors
+def _recipient_cap(
+    ticker: str,
+    *,
+    role: str,
+    target: float,
+    current: float,
+    status: Any,
+) -> float:
+    if role == "momentum":
+        return max(current, status.upper_band) if status is not None else 100.0
+    if role == "underweight":
+        return target
+    if role == "worst_momentum":
+        return min(current, status.lower_band) if status is not None else 0.0
+    if role == "overweight":
+        return target
+    return target
 
 
-def _residual_target_ceilings(
-    tickers: list[str], statuses: dict[str, Any]
-) -> dict[str, float]:
-    """Return upper feasible targets for residual allocation recipients."""
-    ceilings = {}
-    for ticker in tickers:
-        status = statuses.get(ticker)
-        ceilings[ticker] = status.upper_band if status is not None else 100.0
-    return ceilings
-
-
-def allocate_residual_to_tradable_targets(
-    effective_targets: dict[str, float],
+def _buy_candidates(
+    tickers: list[str],
+    *,
     target_allocation: dict[str, float],
+    current: dict[str, float],
     statuses: dict[str, Any],
-    locked_tickers: set[str] | None = None,
-) -> dict[str, float]:
-    """Allocate target residual only across tradable positive-target assets."""
-    locked_tickers = locked_tickers or set()
+    excluded: set[str],
+    momentum_scores: dict[str, float],
+) -> list[tuple[str, float, float]]:
     eligible = [
         ticker
-        for ticker in effective_targets
-        if target_allocation[ticker] > 0.0 and ticker not in locked_tickers
+        for ticker in tickers
+        if target_allocation[ticker] > 0.0 and ticker not in excluded
     ]
-    residual = 100.0 - sum(effective_targets.values())
-    if abs(residual) <= 1e-9 or not eligible:
-        if residual < -1e-9:
-            raise ValueError(
-                "Band rebalance plan is infeasible: frozen assets and required "
-                "targets exceed 100% with no tradable assets to reduce."
-            )
-        return dict(effective_targets)
+    if not eligible:
+        return []
 
-    if residual > 0:
-        ceilings = _residual_target_ceilings(eligible, statuses)
-        return _increase_targets(effective_targets, eligible, residual, ceilings)
+    momentum_order = sorted(
+        [ticker for ticker in eligible if ticker in momentum_scores],
+        key=lambda ticker: momentum_scores[ticker],
+        reverse=True,
+    )
+    underweight_order = sorted(
+        eligible,
+        key=lambda ticker: target_allocation[ticker] - current.get(ticker, 0.0),
+        reverse=True,
+    )
 
-    floors = _residual_target_floors(eligible, statuses)
-    reduced = _reduce_targets(effective_targets, eligible, -residual, floors=floors)
-    if _target_excess(reduced) > 1e-6:
-        raise ValueError(
-            "Band rebalance plan is infeasible: withdrawal or locked allocations "
-            "would require trading frozen non-triggered assets."
+    ordered: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    if momentum_order:
+        ordered.append((momentum_order[0], "momentum"))
+        seen.add(momentum_order[0])
+    if underweight_order and underweight_order[0] not in seen:
+        ordered.append((underweight_order[0], "underweight"))
+        seen.add(underweight_order[0])
+    for ticker in underweight_order:
+        if ticker not in seen:
+            ordered.append((ticker, "underweight"))
+            seen.add(ticker)
+    for ticker in momentum_order:
+        if ticker not in seen:
+            ordered.append((ticker, "momentum"))
+            seen.add(ticker)
+
+    candidates: list[tuple[str, float, float]] = []
+    for ticker, role in ordered:
+        status = statuses.get(ticker)
+        cap = _recipient_cap(
+            ticker,
+            role=role,
+            target=target_allocation[ticker],
+            current=current.get(ticker, 0.0),
+            status=status,
         )
-    return reduced
+        room = cap - current.get(ticker, 0.0)
+        if room <= _EPS:
+            continue
+        weight = current.get(ticker, 0.0) or target_allocation[ticker]
+        candidates.append((ticker, room, weight))
+    return candidates
+
+
+def _sell_candidates(
+    tickers: list[str],
+    *,
+    target_allocation: dict[str, float],
+    current: dict[str, float],
+    statuses: dict[str, Any],
+    excluded: set[str],
+    momentum_scores: dict[str, float],
+    assets,
+) -> list[tuple[str, float, float]]:
+    eligible = [
+        ticker
+        for ticker in tickers
+        if target_allocation[ticker] > 0.0
+        and ticker not in excluded
+        and assets[ticker].quantity > 0
+    ]
+    if not eligible:
+        return []
+
+    momentum_order = sorted(
+        [ticker for ticker in eligible if ticker in momentum_scores],
+        key=lambda ticker: momentum_scores[ticker],
+    )
+    overweight_order = sorted(
+        eligible,
+        key=lambda ticker: current.get(ticker, 0.0) - target_allocation[ticker],
+        reverse=True,
+    )
+
+    ordered: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    if momentum_order:
+        ordered.append((momentum_order[0], "worst_momentum"))
+        seen.add(momentum_order[0])
+    if overweight_order and overweight_order[0] not in seen:
+        ordered.append((overweight_order[0], "overweight"))
+        seen.add(overweight_order[0])
+    for ticker in overweight_order:
+        if ticker not in seen:
+            ordered.append((ticker, "overweight"))
+            seen.add(ticker)
+    for ticker in momentum_order:
+        if ticker not in seen:
+            ordered.append((ticker, "worst_momentum"))
+            seen.add(ticker)
+
+    candidates: list[tuple[str, float, float]] = []
+    for ticker, role in ordered:
+        status = statuses.get(ticker)
+        floor = _recipient_cap(
+            ticker,
+            role=role,
+            target=target_allocation[ticker],
+            current=current.get(ticker, 0.0),
+            status=status,
+        )
+        room = current.get(ticker, 0.0) - floor
+        if room <= _EPS:
+            continue
+        weight = current.get(ticker, 0.0) or target_allocation[ticker]
+        candidates.append((ticker, room, weight))
+    return candidates
+
+
+def _effective_targets(
+    assets,
+    target_allocation: dict[str, float],
+    statuses: dict[str, Any],
+    current: dict[str, float],
+    *,
+    momentum_scores: dict[str, float],
+) -> tuple[dict[str, float], dict[str, str]]:
+    targets: dict[str, float] = {}
+    for ticker, asset in assets.items():
+        target = target_allocation[ticker]
+        status = statuses.get(ticker)
+        if target == 0.0:
+            targets[ticker] = 0.0
+        elif asset.quantity == 0:
+            targets[ticker] = target
+        elif status is not None and status.direction == "above":
+            targets[ticker] = status.upper_tolerance
+        elif status is not None and status.direction == "below":
+            targets[ticker] = status.lower_tolerance
+        else:
+            targets[ticker] = current.get(ticker, 0.0)
+
+    residual = 100.0 - sum(targets.values())
+    excluded = {
+        ticker for ticker, status in statuses.items() if status.direction is not None
+    }
+    roles: dict[str, str] = {}
+    if abs(residual) <= _EPS:
+        return targets, roles
+
+    if residual > 0.0:
+        candidates = _buy_candidates(
+            list(assets),
+            target_allocation=target_allocation,
+            current=current,
+            statuses=statuses,
+            excluded=excluded,
+            momentum_scores=momentum_scores,
+        )
+        allocations, leftover = _allocate_with_caps(residual, candidates)
+        for ticker, amount in allocations.items():
+            targets[ticker] += amount
+            roles[ticker] = "buy"
+        if leftover > _EPS:
+            # Large deposits / multi-trigger cases: deploy remaining cash into
+            # below-triggered assets up to their configured target.
+            fallback_candidates: list[tuple[str, float, float]] = []
+            for ticker in assets:
+                status = statuses.get(ticker)
+                target = target_allocation[ticker]
+                if (
+                    target > 0.0
+                    and status is not None
+                    and status.direction == "below"
+                    and current.get(ticker, 0.0) < target
+                ):
+                    fallback_candidates.append(
+                        (
+                            ticker,
+                            target - current.get(ticker, 0.0),
+                            current.get(ticker, 0.0) or target,
+                        )
+                    )
+            fallback_allocations, _leftover = _allocate_with_caps(
+                leftover, fallback_candidates
+            )
+            for ticker, amount in fallback_allocations.items():
+                targets[ticker] += amount
+                roles[ticker] = "buy"
+        return targets, roles
+
+    candidates = _sell_candidates(
+        list(assets),
+        target_allocation=target_allocation,
+        current=current,
+        statuses=statuses,
+        excluded=excluded,
+        momentum_scores=momentum_scores,
+        assets=assets,
+    )
+    allocations, leftover = _allocate_with_caps(-residual, candidates)
+    for ticker, amount in allocations.items():
+        targets[ticker] -= amount
+        roles[ticker] = "sell"
+    if leftover > _EPS:
+        # All assets are triggered or frozen with no non-triggered sell
+        # counterparty: reduce triggered assets toward their lower band/target.
+        fallback_candidates: list[tuple[str, float, float]] = []
+        for ticker, status in statuses.items():
+            target = target_allocation[ticker]
+            if target <= 0.0:
+                continue
+            if status.direction == "below":
+                floor = max(0.0, status.lower_band)
+            elif status.direction == "above":
+                floor = target
+            else:
+                continue
+            room = targets.get(ticker, 0.0) - floor
+            if room > _EPS:
+                fallback_candidates.append((ticker, room, targets.get(ticker, 0.0)))
+        fallback_allocations, _leftover = _allocate_with_caps(
+            leftover, fallback_candidates
+        )
+        for ticker, amount in fallback_allocations.items():
+            targets[ticker] -= amount
+            roles[ticker] = "sell"
+    return targets, roles
+
+
+def build_locked_tickers(
+    assets,
+    target_allocation: dict[str, float],
+    statuses: dict[str, Any],
+    lock_non_triggered: bool,
+    effective_targets: dict[str, float] | None = None,
+    current_allocation: dict[str, float] | None = None,
+) -> set[str]:
+    """Return tickers that must not be traded.
+
+    Non-triggered assets are frozen unless the guide's best/worst selection
+    explicitly made them a buy/sell recipient.
+    """
+    if not lock_non_triggered:
+        return set()
+    locked: set[str] = set()
+    for ticker, target in target_allocation.items():
+        if target <= 0.0 or assets[ticker].quantity <= 0:
+            continue
+        status = statuses.get(ticker)
+        if status is not None and status.direction is not None:
+            continue
+        if (
+            effective_targets is not None
+            and current_allocation is not None
+            and abs(
+                effective_targets.get(ticker, current_allocation.get(ticker, 0.0))
+                - current_allocation.get(ticker, 0.0)
+            )
+            > _EPS
+        ):
+            continue
+        locked.add(ticker)
+    return locked
 
 
 def build_sellable_tickers(
@@ -288,7 +473,7 @@ def build_sellable_tickers(
         ticker
         for ticker in assets
         if cash_inclusive_allocation.get(ticker, 0.0)
-        > effective_targets.get(ticker, 0.0)
+        > effective_targets.get(ticker, 0.0) + _EPS
     )
     return sellable - locked_tickers
 
@@ -304,29 +489,6 @@ def build_band_limits(
     }
 
 
-def build_locked_tickers(
-    assets,
-    target_allocation: dict[str, float],
-    statuses: dict[str, Any],
-    lock_non_triggered: bool,
-) -> set[str]:
-    """Return tickers that must not be traded when ``lock_non_triggered`` is set.
-
-    A ticker is locked when:
-    * ``lock_non_triggered`` is True, AND
-    * the asset is not triggered (direction is None) AND has a positive target.
-    """
-    if not lock_non_triggered:
-        return set()
-    return {
-        ticker
-        for ticker, target in target_allocation.items()
-        if target > 0.0
-        and assets[ticker].quantity > 0
-        and (statuses.get(ticker) is None or statuses[ticker].direction is None)
-    }
-
-
 def build_band_rebalance_plan(
     portfolio,
     target_allocation: dict[str, float],
@@ -334,27 +496,29 @@ def build_band_rebalance_plan(
     lock_non_triggered: bool = True,
     financing_adjustment: dict[str, Any] | None = None,
     withdrawal_plan: dict[str, Any] | None = None,
+    momentum_scores: Mapping[str, float] | None = None,
 ) -> RebalancePlan:
     """Build all derived inputs for a band-aware rebalance."""
     target_allocation = reorder_target_allocation(portfolio, target_allocation)
     statuses_by_ticker = status_lookup(statuses)
     cash_inclusive_allocation, assets_only_allocation = allocation_snapshots(portfolio)
-    locked_tickers = build_locked_tickers(
-        portfolio.assets, target_allocation, statuses_by_ticker, lock_non_triggered
-    )
-    forced_trades = forced_liquidation_trades(portfolio.assets, target_allocation)
-    effective_targets = initial_effective_targets(
+    momentum_scores = dict(momentum_scores or {})
+    effective_targets, roles = _effective_targets(
         portfolio.assets,
         target_allocation,
         statuses_by_ticker,
         cash_inclusive_allocation,
+        momentum_scores=momentum_scores,
     )
-    effective_targets = allocate_residual_to_tradable_targets(
-        effective_targets,
+    locked_tickers = build_locked_tickers(
+        portfolio.assets,
         target_allocation,
         statuses_by_ticker,
-        locked_tickers,
+        lock_non_triggered,
+        effective_targets=effective_targets,
+        current_allocation=cash_inclusive_allocation,
     )
+    forced_trades = forced_liquidation_trades(portfolio.assets, target_allocation)
     sellable_tickers = build_sellable_tickers(
         portfolio.assets,
         target_allocation,
@@ -376,4 +540,6 @@ def build_band_rebalance_plan(
         status_by_ticker=statuses_by_ticker,
         financing_adjustment=financing_adjustment,
         withdrawal_plan=withdrawal_plan,
+        momentum_scores=momentum_scores,
+        selected_recipients=roles,
     )

@@ -35,19 +35,19 @@ class LeverageConfig(BaseModel):
     provider: Literal["nordnet"] = "nordnet"
     policy: str = "advanced_portfolio_article"
     margin_debt: list[DebtConfig] = []
-    target_leverage: float = Field(default=1.37, ge=1.0)
+    target_leverage: float = Field(default=1.41, ge=1.0)
     drawdown_from_ath_pct: float | None = Field(default=None, ge=0.0)
-    drawdown_threshold_pct: float = Field(default=13.7, ge=0.0)
+    drawdown_threshold_pct: float = Field(default=11.0, ge=0.0)
     discount_limit_pct_of_lending_value: float = Field(default=40.0, ge=0.0, le=100.0)
-    fallback_weighted_lending_value_pct: float = Field(default=79.0, ge=0.0, le=100.0)
+    fallback_weighted_lending_value_pct: float = Field(default=84.4, ge=0.0, le=100.0)
     use_extended_lending_values: bool = True
     approved_security_min_lending_value_pct: float = Field(
         default=70.0, ge=0.0, le=100.0
     )
     etf_interest_discount_max_weight_pct: float = Field(default=20.0, ge=0.0, le=100.0)
-    etf_extended_lending_max_weight_pct: float = Field(default=20.0, ge=0.0, le=100.0)
+    etf_extended_lending_max_weight_pct: float = Field(default=10.0, ge=0.0, le=100.0)
     fund_interest_discount_max_weight_pct: float = Field(default=60.0, ge=0.0, le=100.0)
-    fund_extended_lending_max_weight_pct: float = Field(default=60.0, ge=0.0, le=100.0)
+    fund_extended_lending_max_weight_pct: float = Field(default=30.0, ge=0.0, le=100.0)
 
     @field_validator("provider", mode="before")
     @classmethod
@@ -74,7 +74,10 @@ class AssetConfig(BaseModel):
     name: str | None = None
     isin: str | None = None
     volatility: float | None = Field(default=None, ge=1.0, le=100.0)
-    band_sigma: float = Field(default=1.5, gt=0.0)
+    volatility_source: str | None = None
+    volatility_asof: str | None = None
+    band_sigma: float = Field(default=2.0, gt=0.0)
+    tolerance_fraction: float = Field(default=0.5, ge=0.0, le=1.0)
     lower_band_sigma: float | None = Field(default=None, gt=0.0)
     upper_band_sigma: float | None = Field(default=None, gt=0.0)
     lending_value: float | None = Field(default=None, ge=0.0, le=100.0)

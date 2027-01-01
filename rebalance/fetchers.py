@@ -17,6 +17,8 @@ from .money import Price
 
 _YFINANCE_SUBUNIT_CURRENCIES: dict[str, tuple[str, float]] = {
     "GBp": ("GBP", 0.01),
+    "GBX": ("GBP", 0.01),
+    "GBx": ("GBP", 0.01),
 }
 
 

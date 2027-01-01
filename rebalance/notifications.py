@@ -540,3 +540,64 @@ def notify_rebalance_trigger(
         leverage_report=leverage_report,
     )
     _send_notification("trigger", title, body)
+
+
+def _format_leverage_action_message(
+    leverage_report: Mapping[str, Any],
+    *,
+    context: str = "",
+    portfolio_name: str | None = None,
+    financing_adjustment: Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
+    action = str(leverage_report.get("action", "hold") or "hold")
+    display_action = {
+        "decrease_to_bracket": "DECREASE",
+        "opportunistic_zone": "OPPORTUNISTIC",
+    }.get(action, action.upper())
+    currency = str(leverage_report.get("common_currency") or "")
+    current = leverage_report.get("current_leverage")
+    target = leverage_report.get("target_leverage")
+    delta = float(leverage_report.get("recommended_debt_delta", 0.0) or 0.0)
+    title = f"Leverage action: {display_action}"
+    lines: list[str] = []
+    if portfolio_name:
+        lines.append(f"Portfolio: {portfolio_name}")
+    lines.append(f"Leverage: {display_action}")
+    if current is not None and target is not None:
+        lines.append(f"Current {float(current):.2f}x vs target {float(target):.2f}x")
+    if currency:
+        lines.append(f"Recommended debt delta {delta:+,.0f} {currency}")
+    if financing_adjustment:
+        lines.append(
+            f"Planned cashflow: {str(financing_adjustment.get('action', 'none')).upper()} "
+            f"{float(financing_adjustment.get('amount', 0.0) or 0.0):,.0f} {currency}"
+        )
+    reason = leverage_report.get("reason")
+    if reason:
+        lines.append(f"Reason: {reason}")
+    if context:
+        lines.append(f"Source: {context}")
+    lines.append(f"Command: {_current_command()}")
+    return title, "\n".join(lines)
+
+
+def notify_leverage_action(
+    leverage_report: Mapping[str, Any],
+    *,
+    context: str = "",
+    portfolio_name: str | None = None,
+    financing_adjustment: Mapping[str, Any] | None = None,
+) -> None:
+    """Notify when leverage policy requires action without a band trigger."""
+    if not leverage_report or not leverage_report.get("configured"):
+        return
+    action = str(leverage_report.get("action", "hold") or "hold")
+    if action in {"hold", "invalid", "not_configured"}:
+        return
+    title, body = _format_leverage_action_message(
+        leverage_report,
+        context=context,
+        portfolio_name=portfolio_name,
+        financing_adjustment=financing_adjustment,
+    )
+    _send_notification("trigger", title, body)

@@ -72,6 +72,8 @@ def _position_warnings(
     asset_config: AssetConfig | None,
     approved_holdings_weight_pct: float | None,
     leverage: LeverageConfig,
+    *,
+    portfolio_weight_pct: float | None = None,
 ) -> list[str]:
     warnings: list[str] = []
     if asset_config is None:
@@ -98,22 +100,30 @@ def _position_warnings(
     if instrument_type in {"etf", "stock", "equity", "share"}:
         if approved_holdings_weight_pct > leverage.etf_interest_discount_max_weight_pct:
             warnings.append("position_above_etf_interest_discount_cap")
+        if (
+            leverage.use_extended_lending_values
+            and portfolio_weight_pct is not None
+            and portfolio_weight_pct > leverage.etf_extended_lending_max_weight_pct
+        ):
+            warnings.append("position_above_etf_extended_lending_cap")
     elif instrument_type == "fund":
         if (
             approved_holdings_weight_pct
             > leverage.fund_interest_discount_max_weight_pct
         ):
             warnings.append("position_above_fund_interest_discount_cap")
+        if (
+            leverage.use_extended_lending_values
+            and portfolio_weight_pct is not None
+            and portfolio_weight_pct > leverage.fund_extended_lending_max_weight_pct
+        ):
+            warnings.append("position_above_fund_extended_lending_cap")
 
     return warnings
 
 
 def _warnings_disqualify_extended_lending(warnings: list[str]) -> bool:
-    return any(
-        warning.startswith("position_above_")
-        or warning == "not_interest_discount_eligible"
-        for warning in warnings
-    )
+    return any(warning.startswith("position_above_") for warning in warnings)
 
 
 def _applied_lending_value_pct(
@@ -268,7 +278,12 @@ def build_leverage_report(
             approved_holdings_value,
             is_approved_security=is_approved_security,
         )
-        warnings = _position_warnings(asset_config, approved_weight_pct, leverage)
+        warnings = _position_warnings(
+            asset_config,
+            approved_weight_pct,
+            leverage,
+            portfolio_weight_pct=value / gross_portfolio_value * 100.0,
+        )
         first_pass_warnings[ticker] = warnings
         total_warnings.extend(warnings)
 
@@ -500,6 +515,7 @@ def build_band_status_report(statuses) -> list[dict[str, Any]]:
             "upper_band": status.upper_band,
             "lower_tolerance": status.lower_tolerance,
             "upper_tolerance": status.upper_tolerance,
+            "tolerance_fraction": status.tolerance_fraction,
             "triggered": status.triggered,
             "direction": status.direction,
         }

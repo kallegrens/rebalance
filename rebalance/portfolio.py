@@ -698,6 +698,7 @@ class Portfolio:
         lock_non_triggered=True,
         objective="relative-l1",
         plan=None,
+        momentum_scores=None,
     ):
         """Rebalance using band-aware targets derived from band check results.
 
@@ -726,7 +727,11 @@ class Portfolio:
         logger.info("Band rebalancing portfolio ({} assets)", len(self._assets))
         if plan is None:
             plan = build_band_rebalance_plan(
-                self, target_allocation, statuses, lock_non_triggered=lock_non_triggered
+                self,
+                target_allocation,
+                statuses,
+                lock_non_triggered=lock_non_triggered,
+                momentum_scores=momentum_scores,
             )
 
         return self._execute_rebalance_plan(
@@ -760,14 +765,14 @@ class Portfolio:
             self.cash.values()
         )  # needed since cash dict might increase in size
         for cash in cash_vals:
-            if cash.currency == currency:
+            if cash.currency == currency or cash.amount == 0:
                 continue
 
-            self.exchange_currency(
-                to_currency=currency,
-                from_currency=cash.currency,
-                from_amount=cash.amount,
-            )
+            from_amount = cash.amount
+            to_amount = cash.exchange_rate(currency) * from_amount
+            fee = abs(to_amount) * self._conversion_cost
+            self.add_cash(to_amount - fee, currency)
+            self.add_cash(-from_amount, cash.currency)
 
     def _smart_exchange(self, currency_amount):
         """

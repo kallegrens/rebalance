@@ -299,6 +299,7 @@ def _run_withdrawal_trial(
     objective: str,
     tolerance: float,
     iteration: int,
+    momentum_scores: Mapping[str, float] | None = None,
 ) -> WithdrawalPlanningResult:
     trial = _portfolio_for_trial(
         portfolio, request, repayment_amount, tolerance=tolerance
@@ -331,6 +332,7 @@ def _run_withdrawal_trial(
             lock_non_triggered=lock_non_triggered,
             financing_adjustment=financing_adjustment,
             withdrawal_plan=withdrawal_report,
+            momentum_scores=momentum_scores,
         )
         logger.disable("rebalance.portfolio")
         try:
@@ -341,6 +343,7 @@ def _run_withdrawal_trial(
                 lock_non_triggered=lock_non_triggered,
                 objective=objective,
                 plan=plan,
+                momentum_scores=momentum_scores,
             )
         finally:
             logger.enable("rebalance.portfolio")
@@ -383,6 +386,7 @@ def plan_withdrawal(
     objective: str,
     tolerance: float = DEFAULT_WITHDRAWAL_TOLERANCE,
     max_iterations: int = DEFAULT_REPAYMENT_ITERATIONS,
+    momentum_scores: Mapping[str, float] | None = None,
 ) -> WithdrawalPlanningResult:
     """Plan a withdrawal and any repayment needed for post-trade leverage safety."""
     current_report = current_leverage_report or build_leverage_report(
@@ -423,6 +427,7 @@ def plan_withdrawal(
                 objective=objective,
                 tolerance=tolerance,
                 iteration=iteration,
+                momentum_scores=momentum_scores,
             )
         except Exception as exc:
             return WithdrawalPlanningResult(
@@ -499,6 +504,7 @@ def compute_max_withdrawal(
     objective: str,
     tolerance: float = DEFAULT_MAX_WITHDRAWAL_TOLERANCE,
     max_iterations: int = DEFAULT_MAX_WITHDRAWAL_ITERATIONS,
+    momentum_scores: Mapping[str, float] | None = None,
 ) -> MaxWithdrawalResult:
     """Return the largest no-new-credit withdrawal found by binary search."""
     currency = portfolio.common_currency
@@ -543,6 +549,7 @@ def compute_max_withdrawal(
             lock_non_triggered=lock_non_triggered,
             objective=objective,
             tolerance=DEFAULT_WITHDRAWAL_TOLERANCE,
+            momentum_scores=momentum_scores,
         )
         if result.feasible:
             low = candidate

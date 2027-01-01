@@ -79,9 +79,9 @@ def test_build_leverage_report_uses_exact_extended_lending_values():
     assert report["bracket_credit_limit"] == pytest.approx(348.0)
     assert report["bracket_max_borrowing_ratio_pct"] == pytest.approx(34.8)
     assert report["current_leverage"] == pytest.approx(1.25)
-    assert report["target_debt"] == pytest.approx(296.0)
-    assert report["debt_delta_to_target"] == pytest.approx(96.0)
-    assert report["recommended_debt_delta"] == pytest.approx(96.0)
+    assert report["target_debt"] == pytest.approx(328.0)
+    assert report["debt_delta_to_target"] == pytest.approx(128.0)
+    assert report["recommended_debt_delta"] == pytest.approx(128.0)
     assert report["action"] == "increase"
     assert report["composition_qualified"] is True
     assert report["composition_evaluation"] == "verified"
@@ -105,11 +105,11 @@ def test_build_leverage_report_uses_partial_fallback_for_missing_values():
 
     report = build_leverage_report(portfolio, config)
 
-    assert report["weighted_lending_value_pct"] == pytest.approx(82.6)
+    assert report["weighted_lending_value_pct"] == pytest.approx(84.76)
     assert report["applied_lending_value_basis"] == "mixed"
     assert "missing_lending_value" in report["warnings"]
     by_ticker = {position["ticker"]: position for position in report["positions"]}
-    assert by_ticker["BBB"]["applied_lending_value"] == pytest.approx(79.0)
+    assert by_ticker["BBB"]["applied_lending_value"] == pytest.approx(84.4)
     assert by_ticker["BBB"]["applied_lending_value_basis"] == "fallback"
 
 
@@ -287,9 +287,9 @@ def test_build_financing_adjustment_draws_credit_for_increase_action():
     adjustment = build_financing_adjustment(report)
 
     assert adjustment["action"] == "draw"
-    assert adjustment["amount"] == pytest.approx(96.0)
-    assert adjustment["applied_cash_delta"] == pytest.approx(96.0)
-    assert adjustment["margin_debt_delta"] == pytest.approx(96.0)
+    assert adjustment["amount"] == pytest.approx(128.0)
+    assert adjustment["applied_cash_delta"] == pytest.approx(128.0)
+    assert adjustment["margin_debt_delta"] == pytest.approx(128.0)
     assert adjustment["included_in_trade_plan"] is True
 
 

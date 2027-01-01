@@ -15,6 +15,7 @@ Exit codes:
 import argparse
 import copy
 import json
+import os
 import sys
 from dataclasses import replace
 
@@ -36,18 +37,48 @@ from rebalance.leverage import (
 )
 from rebalance.loader import load_portfolio, load_portfolio_config
 from rebalance.logging_setup import setup_logging
-from rebalance.notifications import notify_failure, notify_rebalance_trigger
+from rebalance.momentum import compute_momentum_scores
+from rebalance.notifications import (
+    notify_failure,
+    notify_leverage_action,
+    notify_rebalance_trigger,
+)
 from rebalance.rebalancing_helper import (
     DEFAULT_OBJECTIVE,
     OBJECTIVE_ENV_VAR,
     SUPPORTED_OBJECTIVES,
     objective_default_from_env,
 )
+from rebalance.state import should_notify_trigger
+from rebalance.timing import evaluate_timing_rules
 from rebalance.withdrawal_planning import (
     compute_max_withdrawal,
     detect_withdrawal_request,
     plan_withdrawal,
 )
+
+
+def _momentum_scores_for_portfolio(portfolio, config) -> dict[str, float]:
+    assets = getattr(config, "assets", None) or []
+    if not assets or not all(hasattr(asset, "target_allocation") for asset in assets):
+        return {}
+    tickers = [
+        asset.ticker
+        for asset in assets
+        if asset.target_allocation > 0.0 and asset.ticker in portfolio.assets
+    ]
+    if not tickers:
+        return {}
+    try:
+        scores = compute_momentum_scores(tickers)
+    except Exception as exc:  # noqa: BLE001 - best-effort external data
+        logger.warning("Momentum scoring unavailable: {}", exc)
+        return {}
+    if not scores:
+        logger.warning(
+            "Momentum scoring returned no scores; falling back to most over/underweight"
+        )
+    return scores
 
 
 def _write_json_report(path: str, report: dict) -> None:
@@ -284,6 +315,11 @@ def main() -> None:
         help="Estimate the largest withdrawal that stays within leverage policy.",
     )
     parser.add_argument(
+        "--timing",
+        action="store_true",
+        help="Evaluate tactical timing rules and include them in logs/JSON.",
+    )
+    parser.add_argument(
         "--json",
         dest="json_path",
         metavar="PATH",
@@ -313,6 +349,24 @@ def main() -> None:
         notify_failure(e, context=args.portfolio)
         sys.exit(1)
 
+    timing_status = None
+    if args.timing or (
+        os.environ.get("REBALANCE_TIMING_ENABLED", "0")
+        not in {"0", "false", "False", ""}
+    ):
+        try:
+            timing_status = evaluate_timing_rules(
+                portfolio_value=float(
+                    portfolio.market_value(portfolio.common_currency)
+                ),
+                fetch=True,
+            )
+            logger.info(
+                "TIMING RULES: {}", json.dumps(timing_status, ensure_ascii=False)
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort external data
+            logger.warning("Timing rule evaluation failed: {}", exc)
+
     current_leverage_report = build_leverage_report(portfolio, config, basis="current")
     _log_leverage_summary(current_leverage_report)
 
@@ -324,6 +378,11 @@ def main() -> None:
         notify_failure(e, context=args.portfolio)
         sys.exit(1)
 
+    momentum_scores = (
+        _momentum_scores_for_portfolio(portfolio, config)
+        if withdrawal_request is not None or args.max_withdrawal
+        else {}
+    )
     max_withdrawal_report = None
     if args.max_withdrawal:
         try:
@@ -335,6 +394,7 @@ def main() -> None:
                 current_leverage_report,
                 lock_non_triggered=args.lock_non_triggered,
                 objective=args.objective,
+                momentum_scores=momentum_scores,
             )
             max_withdrawal_report = max_withdrawal.to_report()
             _log_max_withdrawal(max_withdrawal_report)
@@ -353,6 +413,7 @@ def main() -> None:
             current_leverage_report,
             lock_non_triggered=args.lock_non_triggered,
             objective=args.objective,
+            momentum_scores=momentum_scores,
         )
         withdrawal_report = withdrawal_result.to_report()
         _log_withdrawal_plan(withdrawal_report)
@@ -394,12 +455,23 @@ def main() -> None:
                 )
 
         if triggers:
-            notify_rebalance_trigger(
-                triggers,
+            if should_notify_trigger(triggers):
+                notify_rebalance_trigger(
+                    triggers,
+                    context=args.portfolio,
+                    portfolio_name=getattr(config, "name", None),
+                    trade_previews=trade_previews,
+                    leverage_report=leverage_report,
+                )
+            else:
+                logger.info("Trigger notification suppressed by cooldown/state.")
+        else:
+            should_notify_trigger([])
+            notify_leverage_action(
+                leverage_report,
                 context=args.portfolio,
                 portfolio_name=getattr(config, "name", None),
-                trade_previews=trade_previews,
-                leverage_report=leverage_report,
+                financing_adjustment=withdrawal_result.financing_adjustment,
             )
 
         _log_leverage_summary(leverage_report)
@@ -441,6 +513,8 @@ def main() -> None:
                         plan,
                     )
                     report["bands"] = build_band_status_report(statuses)
+                    if timing_status is not None:
+                        report["timing"] = timing_status
                     report["leverage_current"] = current_leverage_report
                     report["leverage"] = leverage_report
                     report["financing_adjustment"] = (
@@ -464,6 +538,8 @@ def main() -> None:
                     financing_adjustment=withdrawal_result.financing_adjustment,
                 )
                 report["leverage_current"] = current_leverage_report
+                if timing_status is not None:
+                    report["timing"] = timing_status
                 report["withdrawal_plan"] = withdrawal_report
                 if max_withdrawal_report is not None:
                     report["max_withdrawal"] = max_withdrawal_report
@@ -481,6 +557,7 @@ def main() -> None:
     triggers = _log_band_statuses(statuses)
 
     if triggers:
+        momentum_scores = _momentum_scores_for_portfolio(planning_portfolio, config)
         logger.warning(
             "REBALANCE NOTIFICATION SIGNAL: {} asset(s) outside bands "
             "(notification channel not yet configured)",
@@ -499,6 +576,7 @@ def main() -> None:
                     statuses,
                     lock_non_triggered=args.lock_non_triggered,
                     financing_adjustment=financing_adjustment,
+                    momentum_scores=momentum_scores,
                 )
 
             new_units, prices, exchange_history = planning_portfolio.band_rebalance(
@@ -508,6 +586,7 @@ def main() -> None:
                 lock_non_triggered=args.lock_non_triggered,
                 objective=args.objective,
                 plan=plan,
+                momentum_scores=momentum_scores,
             )
 
             leverage_report = build_leverage_report(
@@ -521,13 +600,16 @@ def main() -> None:
                 new_units,
                 prices,
             )
-            notify_rebalance_trigger(
-                triggers,
-                context=args.portfolio,
-                portfolio_name=getattr(config, "name", None),
-                trade_previews=trade_previews,
-                leverage_report=current_leverage_report,
-            )
+            if should_notify_trigger(triggers):
+                notify_rebalance_trigger(
+                    triggers,
+                    context=args.portfolio,
+                    portfolio_name=getattr(config, "name", None),
+                    trade_previews=trade_previews,
+                    leverage_report=leverage_report,
+                )
+            else:
+                logger.info("Trigger notification suppressed by cooldown/state.")
             _log_leverage_summary(leverage_report)
 
             if args.json_path is not None and plan is not None:
@@ -545,6 +627,8 @@ def main() -> None:
                     plan,
                 )
                 report["bands"] = build_band_status_report(statuses)
+                if timing_status is not None:
+                    report["timing"] = timing_status
                 report["leverage_current"] = current_leverage_report
                 report["leverage"] = leverage_report
                 report["financing_adjustment"] = financing_adjustment
@@ -560,6 +644,13 @@ def main() -> None:
                 leverage_report=current_leverage_report,
             )
     else:
+        should_notify_trigger([])
+        notify_leverage_action(
+            current_leverage_report,
+            context=args.portfolio,
+            portfolio_name=getattr(config, "name", None),
+            financing_adjustment=financing_adjustment,
+        )
         logger.info(
             "All {} checked asset(s) are within their rebalancing bands.",
             len(statuses),
@@ -580,6 +671,8 @@ def main() -> None:
                 financing_adjustment=financing_adjustment,
             )
             report["leverage_current"] = current_leverage_report
+            if timing_status is not None:
+                report["timing"] = timing_status
             if max_withdrawal_report is not None:
                 report["max_withdrawal"] = max_withdrawal_report
             _log_leverage_summary(report["leverage"])

@@ -163,7 +163,7 @@ class TestValidPortfolios:
         assert config.leverage.provider == "nordnet"
         assert config.leverage.margin_debt[0].amount == pytest.approx(12345.0)
         assert config.leverage.margin_debt[0].currency == "SEK"
-        assert config.leverage.target_leverage == pytest.approx(1.37)
+        assert config.leverage.target_leverage == pytest.approx(1.41)
         assert config.leverage.approved_security_min_lending_value_pct == pytest.approx(
             70.0
         )
@@ -171,10 +171,10 @@ class TestValidPortfolios:
             40.0
         )
         assert config.leverage.etf_extended_lending_max_weight_pct == pytest.approx(
-            20.0
+            10.0
         )
         assert config.leverage.fund_extended_lending_max_weight_pct == pytest.approx(
-            60.0
+            30.0
         )
 
     def test_leverage_config_accepts_margin_debt_list(self):
