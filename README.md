@@ -129,20 +129,32 @@ fetched from there over HTTPS.
 The monitor command checks configured volatility bands using the total portfolio
 value, including cash. Additions and withdrawals should therefore be represented
 in the portfolio cash before running the monitor. Assets use a default band
-width of `1.5 sigma`, where sigma is the asset's configured annualized
-volatility.
+width of `2.0 sigma`, where sigma is the asset's configured annualized
+volatility (the Patreon Advanced-portfolio recommendation). The default
+tolerance band is `50%` of the way from target to the outer band.
 
-Per asset, you can override the default symmetric band width with `band_sigma`,
-or set `lower_band_sigma` and `upper_band_sigma` separately for asymmetric
-bands.
+Per asset, you can override the symmetric band width with `band_sigma`, set
+`tolerance_fraction` (for example `0.25` for the Grundportfölj), or set
+`lower_band_sigma` and `upper_band_sigma` separately for asymmetric bands
+(kept for backwards compatibility; the current Advanced guide uses symmetric
+2.0 sigma bands for all asset classes).
 
-When a band rebalance is triggered, assets with a `0` target allocation are sold
-to zero and their proceeds become buy capacity. New positive-target assets aim
-for their JSON target, triggered assets aim for their band tolerance midpoint,
-and non-triggered existing assets are frozen by default to avoid unnecessary
-trades. Any residual target budget is spread only across tradable positive-target
-assets; frozen non-triggered assets stay frozen. If the tradable assets cannot
-use all available cash without leaving their bands, the remainder stays as cash.
+When a band rebalance is triggered, the planner follows the guide's
+"best + worst" method:
+
+- an upper-band trigger is sold down to its tolerance band; freed cash buys
+  the best-momentum fund plus the most-underweight fund (excluding the trigger),
+  proportionally to current weights, without pushing the momentum fund above
+  its upper band or the underweight fund above its target;
+- a lower-band trigger is bought up to its tolerance band, funded by selling
+  the worst-momentum fund plus the most-overweight fund;
+- if momentum history is unavailable, the planner falls back to the most
+  underweight / most overweight assets.
+
+Target-zero assets are sold to zero. New positive-target assets start from
+their JSON target. Non-triggered assets are frozen unless selected as a
+buy/sell counterparty. If the tradable assets cannot use all available cash
+without leaving their bands, the remainder stays as cash.
 
 ```bash
 rebalance-monitor portfolios/my_portfolio.json
@@ -186,9 +198,10 @@ Create a JSON file describing your portfolio:
 ```
 
 `volatility` remains the annualized standard deviation used for band sizing.
-If you omit all band sigma fields, the monitor uses `1.5 sigma`. Set
-`band_sigma` to override both sides symmetrically, or set `lower_band_sigma`
-and `upper_band_sigma` to override each side independently.
+If you omit all band sigma fields, the monitor uses `2.0 sigma`. Set
+`band_sigma` to override both sides symmetrically, `tolerance_fraction` to
+change the tolerance band, or set `lower_band_sigma` and `upper_band_sigma`
+to override each side independently.
 
 Set `courtage_profile` to `nordnet_germany_uk` to apply the built-in foreign-market
 Nordnet Sweden schedule in the portfolio common currency. Use
@@ -225,7 +238,7 @@ liability.
     "provider": "nordnet",
     "margin_debt": {"amount": 370000.0, "currency": "SEK"},
     "drawdown_from_ath_pct": 0.0,
-    "target_leverage": 1.37
+    "target_leverage": 1.41
   },
   "assets": [
     {
@@ -240,20 +253,48 @@ liability.
 }
 ```
 
-For Nordnet's advanced-portfolio policy, the default target leverage is `1.37x`.
-The default fallback weighted lending value is `79%`, and the tier-1 discount
-limit is `40%` of lending value, giving the article's fallback borrowing-ratio
-ceiling of `31.6%`. If assets define `lending_value` and
+For Nordnet's advanced-portfolio policy, the default target leverage is `1.41x`
+(the management article's Nordnet figure; the 2026-05-16 backtest update cites
+1.37x, so this is configurable and should be chosen explicitly). The default
+fallback weighted lending value is `84.4%` (the current model portfolio's
+approximate weighted extended lending value), and the tier-1 discount limit is
+`40%` of lending value. If assets define `lending_value` and
 `extended_lending_value`, the monitor computes the current weighted lending value
-from actual live holdings instead of using the fallback.
+from actual live holdings instead of using the fallback. Positions with
+`interest_discount_eligible: false` are excluded from the Plus approved-holdings
+denominator and discount bracket, while their collateral lending value is still
+included.
 
 For Portfoljbelaning Plus level 1, the diversification check uses only approved
-holdings, meaning positions with a positive ordinary `lending_value`. The
-default caps match Nordnet's published rules: one approved stock or ETF may be
-at most `20%` of approved holdings, one approved fund may be at most `60%`, and
-the discount bracket is applied to positions whose ordinary `lending_value` is
-at least `70%`. If you want to model level 2 instead, override the JSON config
-to use `25/75` issuer caps and a `60%` discount limit.
+holdings, meaning positions with a positive ordinary `lending_value` that are
+not explicitly `interest_discount_eligible: false`. The default Plus caps are
+`20%` for one approved stock/ETF and `60%` for one approved fund of approved
+holdings. Extended lending values additionally require the largest position to
+be within the guide's extended-lending table (default `10%` for ETF/stock and
+`30%` for funds of total portfolio value). The discount bracket is applied to
+positions whose ordinary `lending_value` is at least `70%`.
+
+
+## Diagnostics and timing rules
+
+`rebalance-doctor` prints a human-readable and JSON diagnostic view: bands,
+tolerance levels, distance in sigma, momentum, leverage/lending diagnostics,
+config audit, and optional CSV quantity diffs.
+
+```bash
+rebalance-doctor portfolios/my_portfolio.json --holdings-csv fonder.csv --holdings-csv aktier.csv
+rebalance-doctor portfolios/my_portfolio.json --no-momentum --json /tmp/doctor.json
+rebalance-doctor portfolios/my_portfolio.json --timing
+```
+
+`rebalance-monitor --timing` (or `REBALANCE_TIMING_ENABLED=1`) evaluates the
+three tactical timing rules (negative real rate, high credit spread, VIX/ATH)
+and includes their state in logs/JSON. Rule state and notification dedup state
+are stored in `REBALANCE_STATE_FILE` (default `~/.cache/rebalance/state.json`).
+Set `REBALANCE_NOTIFY_COOLDOWN_HOURS` to control how often an unchanged trigger
+set may re-notify (default 24h). Mount a persistent volume for the state file
+in container/Kubernetes deployments if dedup and rule state must survive pod
+restarts.
 
 ## Example output
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased (2027-01-01)
+
+### Features
+
+* align band defaults with the Patreon Advanced-portfolio guide: 2.0 sigma, configurable tolerance fraction (50% default)
+* implement best/worst momentum rebalancing and most over/underweight fallback
+* add momentum scoring (1/3/6/9/12-month average or 6-month)
+* add tactical timing rules: real-rate, credit-spread, VIX/ATH state machine
+* add persistent notification dedup/cooldown state
+* add `rebalance-doctor` diagnostics command with JSON and Nordnet CSV audit
+* notify leverage-only actions and pass post-trade leverage to trigger notifications
+* add Jupiter GEAR volatility (4.8% annualized from full yfinance history 2024-03-04..2026-12-30)
+* add UIQK and Jupiter GEAR to the monitored portfolio config; update target allocation to current model
+
+### Bug Fixes
+
+* fix band rebalance residual allocator recycling proceeds into the triggering asset
+* fix underweight band triggers becoming infeasible when other assets are locked
+* sell upper-triggered assets to tolerance band, not just inside the band edge
+* allow selected best/worst counterparties to trade while freezing unselected non-triggered assets
+* fix BH Macro Plus eligibility and extended lending cap handling
+* fix stale fallback weighted lending value and leverage defaults (1.41x, 11% drawdown threshold)
+* apply FX conversion cost to cash consolidation
+* handle GBX/GBp subunit currencies
+
 ## [0.5.2](https://github.com/kallegrens/rebalance/compare/v0.5.1...v0.5.2) (2026-07-01)
 
 
