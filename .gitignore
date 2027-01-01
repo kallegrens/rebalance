@@ -68,5 +68,8 @@ docs/_build/
 # Data files
 *.csv
 
+# Downloaded Patreon content (paid, do not commit)
+/patreon/
+
 # Environment variables
 *.env
