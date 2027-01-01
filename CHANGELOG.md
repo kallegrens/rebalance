@@ -25,6 +25,19 @@
 * apply FX conversion cost to cash consolidation
 * handle GBX/GBp subunit currencies
 
+## [0.6.0](https://github.com/kallegrens/rebalance/compare/v0.5.2...v0.6.0) (2027-01-01)
+
+
+### Features
+
+* add rebalance-doctor diagnostics command ([39339df](https://github.com/kallegrens/rebalance/commit/39339df59ad98268f29e954ad2260ef66e207e14))
+* align monitor and rebalancing with advanced portfolio guide ([1fb46a7](https://github.com/kallegrens/rebalance/commit/1fb46a7087eebcf69db4d7ad77e203494d777a8f))
+
+
+### Documentation
+
+* document guide alignment and diagnostics ([b7daba4](https://github.com/kallegrens/rebalance/commit/b7daba441bd9b4ae6d3cdc12aa2736ff712d31b8))
+
 ## [0.5.2](https://github.com/kallegrens/rebalance/compare/v0.5.1...v0.5.2) (2026-07-01)
 
 
