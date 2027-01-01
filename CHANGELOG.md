@@ -7,7 +7,9 @@
 * align band defaults with the Patreon Advanced-portfolio guide: 2.0 sigma, configurable tolerance fraction (50% default)
 * implement best/worst momentum rebalancing and most over/underweight fallback
 * add momentum scoring (1/3/6/9/12-month average or 6-month)
-* add tactical timing rules: real-rate, credit-spread, VIX/ATH state machine
+* add tactical timing rules: real-rate, credit-spread, VIX/ATH state machine with daily VIX high/low and buy-step ladder
+* support excluding an asset (long-vol sleeve) from rebalancing while keeping it in capital/leverage
+* support drawdown-driven leverage targets with configurable buffer
 * add persistent notification dedup/cooldown state
 * add `rebalance-doctor` diagnostics command with JSON and Nordnet CSV audit
 * notify leverage-only actions and pass post-trade leverage to trigger notifications

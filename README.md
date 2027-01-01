@@ -156,6 +156,11 @@ their JSON target. Non-triggered assets are frozen unless selected as a
 buy/sell counterparty. If the tradable assets cannot use all available cash
 without leaving their bands, the remainder stays as cash.
 
+Set `"exclude_from_rebalancing": true` on an asset (typically the long-vol
+instrument, e.g. GZUR/VOOL) to keep it out of band checks and trade planning.
+Its value still counts in total capital, leverage, and timing-rule reference
+capital; the rebalanced remainder is normalised to 100%.
+
 ```bash
 rebalance-monitor portfolios/my_portfolio.json
 rebalance-monitor portfolios/my_portfolio.json --trade-non-triggered
@@ -238,7 +243,9 @@ liability.
     "provider": "nordnet",
     "margin_debt": {"amount": 370000.0, "currency": "SEK"},
     "drawdown_from_ath_pct": 0.0,
-    "target_leverage": 1.41
+    "target_leverage": 1.41,
+    "target_mode": "fixed",
+    "drawdown_buffer_pct": 8.0
   },
   "assets": [
     {
@@ -255,7 +262,10 @@ liability.
 
 For Nordnet's advanced-portfolio policy, the default target leverage is `1.41x`
 (the management article's Nordnet figure; the 2026-05-16 backtest update cites
-1.37x, so this is configurable and should be chosen explicitly). The default
+1.37x, so this is configurable and should be chosen explicitly). Set
+`target_mode` to `"drawdown"` to derive the target from the unlevered drawdown
+and the bracket capacity with a configurable `drawdown_buffer_pct` (default 8%
+to the next interest level). The default
 fallback weighted lending value is `84.4%` (the current model portfolio's
 approximate weighted extended lending value), and the tier-1 discount limit is
 `40%` of lending value. If assets define `lending_value` and
@@ -289,7 +299,10 @@ rebalance-doctor portfolios/my_portfolio.json --timing
 
 `rebalance-monitor --timing` (or `REBALANCE_TIMING_ENABLED=1`) evaluates the
 three tactical timing rules (negative real rate, high credit spread, VIX/ATH)
-and includes their state in logs/JSON. Rule state and notification dedup state
+and includes their state in logs/JSON. The VIX rule uses daily VIX high/low,
+supports the guide's 1%-step buy ladder (default four steps), and uses the
+unlevered portfolio excluding `exclude_from_rebalancing` assets as its
+reference. Rule state and notification dedup state
 are stored in `REBALANCE_STATE_FILE` (default `~/.cache/rebalance/state.json`).
 Set `REBALANCE_NOTIFY_COOLDOWN_HOURS` to control how often an unchanged trigger
 set may re-notify (default 24h). Mount a persistent volume for the state file
