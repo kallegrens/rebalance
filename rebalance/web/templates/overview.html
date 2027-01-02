@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+{% if not snapshot %}
+  <div class="empty">Snapshot is loading. Prices and history are fetched in the background.</div>
+{% else %}
+  {% set lev = snapshot.leverage %}
+  {% set p = snapshot.portfolio %}
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Equity</div>
+      <div class="kpi-value">{{ lev.equity|num }} <small>{{ lev.common_currency }}</small></div>
+      <div class="kpi-sub">Gross {{ lev.gross_portfolio_value|num }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Leverage</div>
+      <div class="kpi-value">{{ lev.current_leverage|num(2) }}x <small>target {{ lev.target_leverage|num(2) }}x</small></div>
+      <div class="kpi-sub">{{ lev.action }} · debt {{ lev.margin_debt|num }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Drawdown</div>
+      <div class="kpi-value">{{ lev.drawdown_from_ath_pct|pct(2) }}</div>
+      <div class="kpi-sub">buffer {{ lev.drawdown_buffer_pct|pct(1) }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Lending value</div>
+      <div class="kpi-value">{{ lev.weighted_lending_value_pct|pct(1) }}</div>
+      <div class="kpi-sub">bracket {{ lev.bracket_credit_limit|num }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Bands outside</div>
+      <div class="kpi-value">{{ snapshot.trigger_count }}</div>
+      <div class="kpi-sub">{{ p.name }}</div>
+    </div>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Balance</h2>
+        <a href="/holdings" class="small muted">All holdings →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead>
+            <tr>
+              <th>Holding</th>
+              <th class="num">Current</th>
+              <th class="num">Target</th>
+              <th>Band</th>
+              <th class="num">σ</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for h in snapshot.holdings|sort(attribute='current_pct', reverse=True) %}
+            <tr>
+              <td>
+                <div class="ticker">{{ h.ticker }}</div>
+                <div class="name">{{ h.name }}</div>
+              </td>
+              <td class="num">{{ h.current_pct|pct }}</td>
+              <td class="num">{{ h.target_pct|pct }}</td>
+              <td class="band-cell">
+                {% set pos = band_position_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) %}
+                <div class="band-track">
+                  <span class="band-mid"></span>
+                  <span class="band-fill {{ 'over' if h.direction == 'above' else 'under' if h.direction == 'below' else '' }}" style="width: {{ band_width_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) }}%; {{ 'right: 50%' if pos < 0 else 'left: 50%' }}"></span>
+                </div>
+                <div class="band-meta">{{ h.lower_band|pct(1) }} – {{ h.upper_band|pct(1) }}</div>
+              </td>
+              <td class="num">{{ h.distance_sigma|num(1) if h.distance_sigma is not none else '—' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><h2>Leverage status</h2><a href="/leverage" class="small muted">Details →</a></div>
+        <div class="kv">
+          <div><span>Action</span><strong class="{{ lev.action }}">{{ lev.action }}</strong></div>
+          <div><span>Recommended debt delta</span><strong>{{ lev.recommended_debt_delta|num }} {{ lev.common_currency }}</strong></div>
+          <div><span>Borrowing ratio</span><strong>{{ lev.current_borrowing_ratio_pct|pct }}</strong></div>
+          <div><span>Headroom</span><strong>{{ lev.headroom_to_bracket|num }} {{ lev.common_currency }}</strong></div>
+        </div>
+        <p class="small muted">{{ lev.reason }}</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Timing</h2><a href="/timing" class="small muted">Details →</a></div>
+        {% if snapshot.timing %}
+          {% set t = snapshot.timing %}
+          <div class="kv">
+            <div><span>Real rate</span><strong class="{{ 'alert' if t.real_rate.active }}">{{ 'ACTIVE' if t.real_rate.active else 'ok' }}</strong></div>
+            <div><span>Credit spread</span><strong class="{{ 'alert' if t.credit_spread.active }}">{{ 'ACTIVE' if t.credit_spread.active else 'ok' }}</strong></div>
+            <div><span>Long vol</span><strong>{{ t.vix.stage or 'idle' }} · {{ t.vix.steps_bought or 0 }}/{{ t.vix.max_steps or 4 }}</strong></div>
+          </div>
+        {% else %}
+          <div class="muted small">{{ snapshot.timing_error or 'Timing data unavailable' }}</div>
+        {% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Rebalance</h2><a href="/rebalance" class="small muted">Plan →</a></div>
+        {% if snapshot.trigger_count %}
+          <p><strong>{{ snapshot.trigger_count }}</strong> asset(s) outside bands.</p>
+        {% else %}
+          <p class="muted">All assets are within their bands.</p>
+        {% endif %}
+        {% if snapshot.financing_adjustment and snapshot.financing_adjustment.action != 'none' %}
+          <p class="small">Leverage cashflow: <strong>{{ snapshot.financing_adjustment.action }}</strong> {{ snapshot.financing_adjustment.amount|num }} {{ snapshot.financing_adjustment.currency }}</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

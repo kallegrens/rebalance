@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Rebalance{% endblock %}
+{% block content %}
+{% if not snapshot %}
+  <div class="empty">Snapshot is loading.</div>
+{% else %}
+  <div class="page-head">
+    <div>
+      <h1>Rebalance preview</h1>
+      <p class="muted small">{{ snapshot.trigger_count }} asset(s) outside bands · no orders are executed</p>
+    </div>
+  </div>
+  {% if snapshot.trigger_count %}
+    {% set plan = snapshot.plan_preview %}
+    {% if plan and plan.error %}
+      <div class="empty">Plan preview failed: {{ plan.error }}</div>
+    {% elif plan and plan.rows %}
+      <section class="panel">
+        <div class="panel-head"><h2>Planned trades</h2></div>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead>
+              <tr>
+                <th>Trade</th>
+                <th>Holding</th>
+                <th class="num">Δ Units</th>
+                <th class="num">Amount</th>
+                <th class="num">New %</th>
+                <th class="num">Eff target</th>
+                <th class="num">Fee</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for row in plan.rows|sort(attribute='amount_common_currency', reverse=True) %}
+              {% set amount = row.amount_common_currency|float %}
+              <tr>
+                <td>{% if amount > 0 %}<span class="badge badge-buy">BUY</span>{% elif amount < 0 %}<span class="badge badge-sell">SELL</span>{% else %}<span class="badge badge-ok">HOLD</span>{% endif %}</td>
+                <td><div class="ticker">{{ row.ticker }}</div><div class="name">{{ row.name }}</div></td>
+                <td class="num">{{ row.delta_units|num(2) }}</td>
+                <td class="num">{{ row.amount_common_currency|num }} {{ row.amount_common_currency_currency }}</td>
+                <td class="num">{{ row.new_pct|pct }}</td>
+                <td class="num">{{ row.effective_target_pct|pct }}</td>
+                <td class="num">{{ row.fee_common_currency|num }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if plan.summary %}
+        <div class="kv summary-line">
+          <div><span>Total fees</span><strong>{{ plan.summary.fee_common_currency_total|num }} {{ plan.summary.fee_common_currency_currency }}</strong></div>
+          <div><span>Remaining cash</span><strong>{% for c in plan.remaining_cash %}{{ c.amount|num }} {{ c.currency }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></div>
+        </div>
+        {% endif %}
+      </section>
+    {% else %}
+      <div class="empty">No trade rows were generated.</div>
+    {% endif %}
+  {% else %}
+    <div class="empty">All assets are within their bands. No rebalance is needed.</div>
+  {% endif %}
+  {% if snapshot.financing_adjustment and snapshot.financing_adjustment.action != 'none' %}
+    <section class="panel">
+      <div class="panel-head"><h2>Leverage cashflow</h2></div>
+      <p><strong>{{ snapshot.financing_adjustment.action|upper }}</strong> {{ snapshot.financing_adjustment.amount|num }} {{ snapshot.financing_adjustment.currency }} — {{ snapshot.financing_adjustment.reason }}</p>
+    </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

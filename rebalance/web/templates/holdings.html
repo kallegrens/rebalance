@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Holdings{% endblock %}
+{% block content %}
+{% if not snapshot %}
+  <div class="empty">Snapshot is loading.</div>
+{% else %}
+  <div class="page-head">
+    <div><h1>Holdings &amp; bands</h1><p class="muted small">{{ snapshot.holdings|length }} rebalanced assets · target sum {{ snapshot.portfolio.target_sum_pct|pct }}</p></div>
+  </div>
+  <section class="panel">
+    <div class="table-wrap">
+      <table class="compact sortable">
+        <thead>
+          <tr>
+            <th>Holding</th>
+            <th class="num">Current</th>
+            <th class="num">Target</th>
+            <th class="num">Vol</th>
+            <th class="num">Lower</th>
+            <th class="num">Upper</th>
+            <th class="num">Tol L/U</th>
+            <th class="num">Dist σ</th>
+            <th class="num">Momentum</th>
+            <th>Band</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for h in snapshot.holdings|sort(attribute='current_pct', reverse=True) %}
+          <tr class="{{ 'triggered' if h.triggered }}">
+            <td><div class="ticker">{{ h.ticker }}</div><div class="name">{{ h.name }}</div></td>
+            <td class="num">{{ h.current_pct|pct }}</td>
+            <td class="num">{{ h.target_pct|pct }}</td>
+            <td class="num">{{ h.volatility_pct|pct(1) }}</td>
+            <td class="num">{{ h.lower_band|pct(2) }}</td>
+            <td class="num">{{ h.upper_band|pct(2) }}</td>
+            <td class="num">{{ h.lower_tolerance|pct(2) }} / {{ h.upper_tolerance|pct(2) }}</td>
+            <td class="num">{{ h.distance_sigma|num(1) if h.distance_sigma is not none else '—' }}</td>
+            <td class="num">{{ (h.momentum * 100)|num(1) ~ '%' if h.momentum is not none else '—' }}</td>
+            <td class="band-cell">
+              {% set pos = band_position_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) %}
+              <div class="band-track">
+                <span class="band-mid"></span>
+                <span class="band-fill {{ 'over' if h.direction == 'above' else 'under' if h.direction == 'below' else '' }}" style="width: {{ band_width_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) }}%; {{ 'right: 50%' if pos < 0 else 'left: 50%' }}"></span>
+              </div>
+            </td>
+            <td>
+              {% if h.direction == 'above' %}<span class="badge badge-sell">SELL</span>
+              {% elif h.direction == 'below' %}<span class="badge badge-buy">BUY</span>
+              {% else %}<span class="badge badge-ok">OK</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if snapshot.excluded_assets %}
+  <section class="panel">
+    <div class="panel-head"><h2>Excluded from rebalancing</h2></div>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>Holding</th><th class="num">Current</th><th class="num">Target</th><th>Note</th></tr></thead>
+        <tbody>
+        {% for h in snapshot.excluded_assets %}
+          <tr>
+            <td><div class="ticker">{{ h.ticker }}</div><div class="name">{{ h.name }}</div></td>
+            <td class="num">{{ h.current_pct|pct }}</td>
+            <td class="num">{{ h.target_pct|pct }}</td>
+            <td class="muted small">Counts in capital, leverage and timing reference</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

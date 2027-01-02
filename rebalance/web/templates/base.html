@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="sv" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Portfolio{% endblock %} · Rebalance</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script>
+    (function () {
+      var theme = localStorage.getItem("rebalance-theme");
+      if (theme === "light" || theme === "dark") {
+        document.documentElement.dataset.theme = theme;
+      } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Rebalance<span>portfolio</span></a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if page == 'overview' }}">Overview</a>
+      <a href="/holdings" class="{{ 'active' if page == 'holdings' }}">Holdings</a>
+      <a href="/leverage" class="{{ 'active' if page == 'leverage' }}">Leverage</a>
+      <a href="/timing" class="{{ 'active' if page == 'timing' }}">Timing</a>
+      <a href="/rebalance" class="{{ 'active' if page == 'rebalance' }}">Rebalance</a>
+      <a href="/diagnostics" class="{{ 'active' if page == 'diagnostics' }}">Diagnostics</a>
+    </nav>
+    <div class="topbar-right">
+      <span class="muted small" id="updated-at">
+        {% if generated_at %}Updated {{ generated_at.strftime('%Y-%m-%d %H:%M') }}{% else %}No snapshot{% endif %}
+      </span>
+      <button type="button" class="btn btn-small" id="refresh-btn" title="Refresh now">Refresh</button>
+      <button type="button" class="btn btn-small btn-ghost" id="theme-btn" title="Toggle theme">◐</button>
+    </div>
+  </header>
+  <main class="page">
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

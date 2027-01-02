@@ -10,6 +10,8 @@
 * add tactical timing rules: real-rate, credit-spread, VIX/ATH state machine with daily VIX high/low and buy-step ladder
 * support excluding an asset (long-vol sleeve) from rebalancing while keeping it in capital/leverage
 * support drawdown-driven leverage targets with configurable buffer
+* add read-only web dashboard (`rebalance-web`) with overview, holdings, leverage, timing, rebalance preview, and diagnostics
+* add background snapshot refresh on market days and Pushover/Apprise notification support
 * add persistent notification dedup/cooldown state
 * add `rebalance-doctor` diagnostics command with JSON and Nordnet CSV audit
 * notify leverage-only actions and pass post-trade leverage to trigger notifications

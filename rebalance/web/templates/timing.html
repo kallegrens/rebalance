@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Timing{% endblock %}
+{% block content %}
+{% if not snapshot %}
+  <div class="empty">Snapshot is loading.</div>
+{% else %}
+  <div class="page-head"><div><h1>Timing rules</h1><p class="muted small">Macro triggers and long-volatility model state</p></div></div>
+  {% if snapshot.timing %}
+    {% set t = snapshot.timing %}
+    <div class="grid-3">
+      <section class="panel">
+        <div class="panel-head"><h2>Real rate</h2></div>
+        <div class="kv">
+          <div><span>Status</span><strong class="{{ 'alert' if t.real_rate.active }}">{{ 'ACTIVE' if t.real_rate.active else 'OK' }}</strong></div>
+          <div><span>DFII10</span><strong>{{ t.real_rate.real_yield_10y|num(2) }}%</strong></div>
+          <div><span>Trigger</span><strong>&lt; -0.75% / &gt; +0.75%</strong></div>
+        </div>
+        {% if t.real_rate.swaps %}<ul class="warnings">{% for s in t.real_rate.swaps %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Credit spread</h2></div>
+        <div class="kv">
+          <div><span>Status</span><strong class="{{ 'alert' if t.credit_spread.active }}">{{ 'ACTIVE' if t.credit_spread.active else 'OK' }}</strong></div>
+          <div><span>HY OAS</span><strong>{{ t.credit_spread.hy_spread|num(2) }}%</strong></div>
+          <div><span>Trigger</span><strong>&gt; 10% / &lt; 3.7%</strong></div>
+        </div>
+        {% if t.credit_spread.swaps %}<ul class="warnings">{% for s in t.credit_spread.swaps %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Long volatility</h2></div>
+        {% set v = t.vix %}
+        <div class="kv">
+          <div><span>Stage</span><strong>{{ v.stage or 'idle' }}</strong></div>
+          <div><span>Steps</span><strong>{{ v.steps_bought or 0 }} / {{ v.max_steps or 4 }}</strong></div>
+          <div><span>Suggested allocation</span><strong>{{ v.suggested_allocation_pct|pct(1) if v.suggested_allocation_pct is defined else '—' }}</strong></div>
+          <div><span>VIX close / high / low</span><strong>{{ v.vix|num(2) if v.vix is not none else '—' }} / {{ v.vix_high|num(2) if v.vix_high is not none else '—' }} / {{ v.vix_low|num(2) if v.vix_low is not none else '—' }}</strong></div>
+          <div><span>Reference ATH</span><strong>{{ v.ath_value|num }}</strong></div>
+          <div><span>Cycle peak</span><strong>{{ v.peak_value|num }}</strong></div>
+        </div>
+        {% if v.signals %}<p class="small"><strong>Signals:</strong> {{ v.signals|join(', ') }}</p>{% endif %}
+      </section>
+    </div>
+  {% else %}
+    <div class="empty">{{ snapshot.timing_error or 'Timing data unavailable.' }}</div>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Diagnostics{% endblock %}
+{% block content %}
+{% if not snapshot %}
+  <div class="empty">Snapshot is loading.</div>
+{% else %}
+  <div class="page-head"><div><h1>Diagnostics</h1><p class="muted small">Data quality and configuration checks</p></div></div>
+  <div class="grid-2">
+    <section class="panel">
+      <div class="panel-head"><h2>Configuration</h2></div>
+      {% set p = snapshot.portfolio %}
+      <div class="kv">
+        <div><span>Portfolio</span><strong>{{ p.name }}</strong></div>
+        <div><span>Source</span><strong>{{ p.path }}</strong></div>
+        <div><span>Target sum</span><strong>{{ p.target_sum_pct|pct }}</strong></div>
+        <div><span>Zero-target assets</span><strong>{{ p.zero_target_assets|join(', ') if p.zero_target_assets else '—' }}</strong></div>
+        <div><span>Excluded from rebalancing</span><strong>{{ p.excluded_from_rebalancing|join(', ') if p.excluded_from_rebalancing else '—' }}</strong></div>
+        <div><span>Snapshot generated</span><strong>{{ snapshot.generated_at }}</strong></div>
+      </div>
+      {% if snapshot.momentum_error %}<p class="warn-text">Momentum: {{ snapshot.momentum_error }}</p>{% endif %}
+      {% if snapshot.timing_error %}<p class="warn-text">Timing: {{ snapshot.timing_error }}</p>{% endif %}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Excluded assets</h2></div>
+      {% if snapshot.excluded_assets %}
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>Holding</th><th class="num">Current</th><th class="num">Target</th><th class="num">Price</th></tr></thead>
+          <tbody>
+          {% for h in snapshot.excluded_assets %}
+            <tr>
+              <td><div class="ticker">{{ h.ticker }}</div><div class="name">{{ h.name }}</div></td>
+              <td class="num">{{ h.current_pct|pct }}</td>
+              <td class="num">{{ h.target_pct|pct }}</td>
+              <td class="num">{{ h.price|num(2) }} {{ h.price_currency }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="muted small">No excluded assets.</p>{% endif %}
+    </section>
+  </div>
+  <section class="panel">
+    <div class="panel-head"><h2>Holdings data</h2></div>
+    <div class="table-wrap">
+      <table class="compact">
+        <thead><tr><th>Ticker</th><th class="num">Price</th><th>Currency</th><th class="num">Current %</th><th class="num">Target %</th><th>Momentum</th></tr></thead>
+        <tbody>
+        {% for h in snapshot.holdings %}
+          <tr>
+            <td>{{ h.ticker }}</td>
+            <td class="num">{{ h.price|num(2) }}</td>
+            <td>{{ h.price_currency }}</td>
+            <td class="num">{{ h.current_pct|pct }}</td>
+            <td class="num">{{ h.target_pct|pct }}</td>
+            <td>{{ (h.momentum * 100)|num(1) ~ '%' if h.momentum is not none else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

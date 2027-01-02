@@ -309,6 +309,34 @@ set may re-notify (default 24h). Mount a persistent volume for the state file
 in container/Kubernetes deployments if dedup and rule state must survive pod
 restarts.
 
+
+## Web dashboard
+
+`rebalance-web` serves a read-only dashboard (FastAPI + Jinja2 + lightweight JS)
+with overview, holdings/bands, leverage, timing, rebalance preview, and
+diagnostics pages.
+
+```bash
+REBALANCE_PORTFOLIO=portfolios/my_portfolio.json \
+REBALANCE_STATE_FILE=~/.cache/rebalance/state.json \
+REBALANCE_SNAPSHOT_FILE=~/.cache/rebalance/snapshot.json \
+rebalance-web
+```
+
+Environment variables:
+
+- `REBALANCE_PORTFOLIO` — portfolio JSON path (default `/config/portfolio.json`)
+- `REBALANCE_REFRESH_MINUTES` — background refresh interval (default `15`)
+- `REBALANCE_SNAPSHOT_FILE` — snapshot path (default beside state file)
+- `REBALANCE_TIMING_ENABLED` — evaluate timing rules during refresh (default on)
+- `REBALANCE_WEB_HOST` / `REBALANCE_WEB_PORT` — bind address (default `0.0.0.0:8080`)
+
+The background loop refreshes on weekdays 09:00–17:00 Europe/Stockholm at the
+configured interval (and refreshes immediately on startup or when the snapshot
+is stale). It also evaluates notifications through Apprise (Pushover and/or
+email) with the same cooldown/state logic as `rebalance-monitor`. `POST
+/api/refresh` triggers an immediate refresh; `GET /healthz` is the health probe.
+
 ## Example output
 
 ```text
