@@ -86,9 +86,6 @@ def _position_warnings(
         and asset_config.extended_lending_value is None
     ):
         warnings.append("missing_extended_lending_value")
-    if asset_config.interest_discount_eligible is False:
-        warnings.append("not_interest_discount_eligible")
-
     instrument_type = asset_config.instrument_type
     if instrument_type is None:
         warnings.append("missing_instrument_type")
