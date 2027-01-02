@@ -29,6 +29,13 @@
 * apply FX conversion cost to cash consolidation
 * handle GBX/GBp subunit currencies
 
+## [0.9.1](https://github.com/kallegrens/rebalance/compare/v0.9.0...v0.9.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* reorder holdings columns and add metric tooltips ([8a812af](https://github.com/kallegrens/rebalance/commit/8a812af03af7933e52a819dfe4e41e7a9f21ebe9))
+
 ## [0.9.0](https://github.com/kallegrens/rebalance/compare/v0.8.2...v0.9.0) (2027-01-02)
 
 
