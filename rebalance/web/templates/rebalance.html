@@ -1,6 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Rebalance{% endblock %}
 {% block content %}
+{% macro trade_table(rows, fade=false) %}
+<div class="table-wrap">
+  <table class="compact">
+    <thead>
+      <tr>
+        <th>Trade</th>
+        <th>Holding</th>
+        <th>Reason</th>
+        <th class="num">Δ Units</th>
+        <th class="num">Amount</th>
+        <th class="num">New %</th>
+        <th class="num" title="The post-trade weight this plan aims for in this specific plan. Not the long-term JSON target.">Effective target %</th>
+        <th class="num" title="The portfolio's long-term target weight from the config.">Original target %</th>
+        <th class="num">Fee</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      {% set amount = row.amount_common_currency|float %}
+      <tr class="{{ 'no-action-row' if fade }}">
+        <td>{% if amount > 0 %}<span class="badge badge-buy">BUY</span>{% elif amount < 0 %}<span class="badge badge-sell">SELL</span>{% else %}<span class="badge badge-ok">—</span>{% endif %}</td>
+        <td><div class="ticker">{{ row.ticker }}</div><div class="name">{{ row.name }}</div></td>
+        <td class="reason-cell">{{ row.reason }}</td>
+        <td class="num">{{ row.delta_units|num(2) }}</td>
+        <td class="num">{{ row.amount_common_currency|num }} {{ row.amount_common_currency_currency }}</td>
+        <td class="num">{{ row.new_pct|pct }}</td>
+        <td class="num">{{ row.effective_target_pct|pct }}</td>
+        <td class="num">{{ row.original_target_pct|pct if row.original_target_pct is not none else '—' }}</td>
+        <td class="num">{{ row.fee_common_currency|num }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
 {% if not snapshot %}
   <div class="empty">Snapshot is loading.</div>
 {% else %}
@@ -10,55 +46,71 @@
       <p class="muted small">{{ snapshot.trigger_count }} asset(s) outside bands · no orders are executed</p>
     </div>
   </div>
+
+  <details class="help">
+    <summary>What does “Effective target %” mean?</summary>
+    <p>
+      <strong>Original target %</strong> is the long-term target weight from your portfolio config.
+      <strong>Effective target %</strong> is the post-trade weight this particular plan is aiming for.
+      They differ because the rebalance rules intentionally do not always move an asset all the way to its long-term target:
+    </p>
+    <ul>
+      <li><strong>Band breach:</strong> moved to the tolerance band (50% of the way from target to the breached band edge), not necessarily to target.</li>
+      <li><strong>New position:</strong> starts at the configured target weight.</li>
+      <li><strong>Funding counterparty:</strong> gets a capped share of the freed cash / sale need, so it may stop before target or its upper band.</li>
+      <li><strong>No action:</strong> stays at its current weight.</li>
+    </ul>
+  </details>
+
   {% if snapshot.trigger_count %}
     {% set plan = snapshot.plan_preview %}
     {% if plan and plan.error %}
       <div class="empty">Plan preview failed: {{ plan.error }}</div>
     {% elif plan and plan.rows %}
+      {% set triggers = plan.rows|selectattr('category', 'equalto', 'trigger')|list|sort(attribute='amount_common_currency', reverse=True) %}
+      {% set funding = plan.rows|selectattr('category', 'equalto', 'funding')|list|sort(attribute='amount_common_currency', reverse=True) %}
+      {% set no_action = plan.rows|selectattr('category', 'equalto', 'no_action')|list|sort(attribute='cash_inclusive_pct', reverse=True) %}
+
       <section class="panel">
-        <div class="panel-head"><h2>Planned trades</h2></div>
-        <div class="table-wrap">
-          <table class="compact">
-            <thead>
-              <tr>
-                <th>Trade</th>
-                <th>Holding</th>
-                <th class="num">Δ Units</th>
-                <th class="num">Amount</th>
-                <th class="num">New %</th>
-                <th class="num">Eff target</th>
-                <th class="num">Fee</th>
-              </tr>
-            </thead>
-            <tbody>
-            {% for row in plan.rows|sort(attribute='amount_common_currency', reverse=True) %}
-              {% set amount = row.amount_common_currency|float %}
-              <tr>
-                <td>{% if amount > 0 %}<span class="badge badge-buy">BUY</span>{% elif amount < 0 %}<span class="badge badge-sell">SELL</span>{% else %}<span class="badge badge-ok">HOLD</span>{% endif %}</td>
-                <td><div class="ticker">{{ row.ticker }}</div><div class="name">{{ row.name }}</div></td>
-                <td class="num">{{ row.delta_units|num(2) }}</td>
-                <td class="num">{{ row.amount_common_currency|num }} {{ row.amount_common_currency_currency }}</td>
-                <td class="num">{{ row.new_pct|pct }}</td>
-                <td class="num">{{ row.effective_target_pct|pct }}</td>
-                <td class="num">{{ row.fee_common_currency|num }}</td>
-              </tr>
-            {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        {% if plan.summary %}
+        <div class="panel-head"><h2>Band triggers <span class="count">{{ triggers|length }}</span></h2></div>
+        {% if triggers %}
+          {{ trade_table(triggers) }}
+        {% else %}
+          <p class="muted small">No triggered assets in the plan.</p>
+        {% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Funding / counterparty trades <span class="count">{{ funding|length }}</span></h2></div>
+        <p class="small muted">Selected to fund the band corrections: best momentum + most underweight for buys, worst momentum + most overweight for sells, with extra cap-split recipients only if needed.</p>
+        {% if funding %}
+          {{ trade_table(funding) }}
+        {% else %}
+          <p class="muted small">No counterparty trades needed.</p>
+        {% endif %}
+      </section>
+
+      <details class="panel no-action-panel">
+        <summary><h2>No action <span class="count">{{ no_action|length }}</span></h2></summary>
+        <p class="small muted">Within bands and not selected as counterparties. Kept here for completeness; faded rows are not recommendations.</p>
+        {{ trade_table(no_action, fade=true) }}
+      </details>
+
+      {% if plan.summary %}
+      <section class="panel">
         <div class="kv summary-line">
           <div><span>Total fees</span><strong>{{ plan.summary.fee_common_currency_total|num }} {{ plan.summary.fee_common_currency_currency }}</strong></div>
           <div><span>Remaining cash</span><strong>{% for c in plan.remaining_cash %}{{ c.amount|num }} {{ c.currency }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></div>
         </div>
-        {% endif %}
       </section>
+      {% endif %}
     {% else %}
       <div class="empty">No trade rows were generated.</div>
     {% endif %}
   {% else %}
     <div class="empty">All assets are within their bands. No rebalance is needed.</div>
   {% endif %}
+
   {% if snapshot.financing_adjustment and snapshot.financing_adjustment.action != 'none' %}
     <section class="panel">
       <div class="panel-head"><h2>Leverage cashflow</h2></div>

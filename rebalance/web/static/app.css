@@ -133,3 +133,36 @@ table.compact tr.triggered td { background: color-mix(in srgb, var(--red) 7%, tr
   .nav { order: 3; width: 100%; overflow-x: auto; }
   .topbar-right { margin-left: 0; }
 }
+
+details.help {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+details.help summary, details.no-action-panel > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+}
+details.help p, details.help ul { margin: 8px 0 0; color: var(--muted); }
+details.help ul { padding-left: 18px; }
+details.no-action-panel > summary { list-style: none; display: flex; align-items: center; }
+details.no-action-panel > summary::-webkit-details-marker { display: none; }
+details.no-action-panel > summary::before { content: "▸"; margin-right: 6px; color: var(--muted); }
+details.no-action-panel[open] > summary::before { content: "▾"; }
+details.no-action-panel > summary h2 { display: inline; }
+.count {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.no-action-row { opacity: 0.55; }
+.no-action-row:hover { opacity: 0.85; }
+.reason-cell { color: var(--muted); font-size: 11px; white-space: normal; max-width: 240px; }

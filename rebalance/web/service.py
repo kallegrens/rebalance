@@ -68,6 +68,53 @@ def _distance_sigma(
     return (current_pct - target_pct) / target_pct / (vol_pct / 100.0)
 
 
+def categorize_plan_rows(
+    rows: list[dict[str, Any]],
+    statuses,
+    target_allocation: dict[str, float],
+    selected_recipients: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Add category/reason metadata to plan rows for the UI.
+
+    Categories:
+    - trigger: the asset is outside its band (or target-zero)
+    - funding: a non-triggered counterparty selected to fund the plan
+    - no_action: everything else (shown collapsed/faded in the UI)
+    """
+    status_by_ticker = {status.ticker: status for status in statuses}
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        ticker = item.get("ticker")
+        status = status_by_ticker.get(ticker)
+        role = selected_recipients.get(ticker)
+        target = float(target_allocation.get(ticker, 0.0))
+        if status is not None and status.triggered:
+            if target == 0.0:
+                category = "trigger"
+                reason = "Target-zero exit"
+            elif status.direction == "above":
+                category = "trigger"
+                reason = "Band breach: above upper band"
+            else:
+                category = "trigger"
+                reason = "Band breach: below lower band"
+        elif role in {"buy", "sell"}:
+            category = "funding"
+            reason = (
+                "Funding buy (momentum / underweight counterparty)"
+                if role == "buy"
+                else "Funding sell (momentum / overweight counterparty)"
+            )
+        else:
+            category = "no_action"
+            reason = "No action"
+        item["category"] = category
+        item["reason"] = reason
+        enriched.append(item)
+    return enriched
+
+
 def build_snapshot(
     portfolio_path: str,
     *,
@@ -147,11 +194,12 @@ def build_snapshot(
                 plan,
             )
             plan_preview = {
-                "rows": [
-                    row
-                    for row in plan_report["rows"]
-                    if abs(float(row.get("delta_units") or 0)) > 1e-9
-                ],
+                "rows": categorize_plan_rows(
+                    plan_report["rows"],
+                    statuses,
+                    rebalance_targets,
+                    plan.selected_recipients,
+                ),
                 "summary": plan_report["summary"],
                 "remaining_cash": plan_report["remaining_cash"],
                 "momentum_scores": momentum_scores,
