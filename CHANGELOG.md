@@ -29,6 +29,13 @@
 * apply FX conversion cost to cash consolidation
 * handle GBX/GBp subunit currencies
 
+## [0.10.0](https://github.com/kallegrens/rebalance/compare/v0.9.1...v0.10.0) (2027-01-02)
+
+
+### Features
+
+* add timing indicator history charts and local refresh toggle ([cf008c8](https://github.com/kallegrens/rebalance/commit/cf008c88095aef9de75f9993b8abf0b4c31cc6ae))
+
 ## [0.9.1](https://github.com/kallegrens/rebalance/compare/v0.9.0...v0.9.1) (2027-01-02)
 
 
