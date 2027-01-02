@@ -29,6 +29,13 @@
 * apply FX conversion cost to cash consolidation
 * handle GBX/GBp subunit currencies
 
+## [0.8.0](https://github.com/kallegrens/rebalance/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### Features
+
+* add read-only web dashboard ([7beab7f](https://github.com/kallegrens/rebalance/commit/7beab7fe7b00c08e88eb5e19d7ef99428232b6c7))
+
 ## [0.7.0](https://github.com/kallegrens/rebalance/compare/v0.6.0...v0.7.0) (2027-01-01)
 
 
