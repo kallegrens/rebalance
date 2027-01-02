@@ -8,27 +8,27 @@
   {% set p = snapshot.portfolio %}
   <section class="kpi-grid">
     <div class="kpi">
-      <div class="kpi-label">Equity</div>
+      <div class="kpi-label" title="Securities plus cash minus Nordnet margin debt.">Equity</div>
       <div class="kpi-value">{{ lev.equity|num }} <small>{{ lev.common_currency }}</small></div>
       <div class="kpi-sub">Gross {{ lev.gross_portfolio_value|num }}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Leverage</div>
+      <div class="kpi-label" title="Gross portfolio value divided by equity. Target comes from the portfolio leverage policy.">Leverage</div>
       <div class="kpi-value">{{ lev.current_leverage|num(2) }}x <small>target {{ lev.target_leverage|num(2) }}x</small></div>
       <div class="kpi-sub">{{ lev.action }} · debt {{ lev.margin_debt|num }}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Drawdown</div>
+      <div class="kpi-label" title="Current drawdown from the unlevered portfolio ATH used by the leverage/timing model.">Drawdown</div>
       <div class="kpi-value">{{ lev.drawdown_from_ath_pct|pct(2) }}</div>
       <div class="kpi-sub">buffer {{ lev.drawdown_buffer_pct|pct(1) }}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Lending value</div>
+      <div class="kpi-label" title="Weighted extended lending value across holdings; drives the Nordnet credit bracket.">Lending value</div>
       <div class="kpi-value">{{ lev.weighted_lending_value_pct|pct(1) }}</div>
       <div class="kpi-sub">bracket {{ lev.bracket_credit_limit|num }}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Bands outside</div>
+      <div class="kpi-label" title="Number of assets currently outside their lower or upper rebalancing band.">Bands outside</div>
       <div class="kpi-value">{{ snapshot.trigger_count }}</div>
       <div class="kpi-sub">{{ p.name }}</div>
     </div>
@@ -44,11 +44,11 @@
         <table class="compact">
           <thead>
             <tr>
-              <th>Holding</th>
-              <th class="num">Current</th>
-              <th class="num">Target</th>
-              <th>Band</th>
-              <th class="num">σ</th>
+              <th title="Ticker and fund name.">Holding</th>
+              <th class="num" title="Current weight including cash.">Current</th>
+              <th class="num" title="Long-term target weight.">Target</th>
+              <th title="Visual band position: centre = target, edges = lower/upper band.">Band</th>
+              <th class="num" title="Distance from target in volatility units (sigma). Positive above target, negative below.">σ</th>
             </tr>
           </thead>
           <tbody>
@@ -80,10 +80,10 @@
       <section class="panel">
         <div class="panel-head"><h2>Leverage status</h2><a href="/leverage" class="small muted">Details →</a></div>
         <div class="kv">
-          <div><span>Action</span><strong class="{{ lev.action }}">{{ lev.action }}</strong></div>
-          <div><span>Recommended debt delta</span><strong>{{ lev.recommended_debt_delta|num }} {{ lev.common_currency }}</strong></div>
-          <div><span>Borrowing ratio</span><strong>{{ lev.current_borrowing_ratio_pct|pct }}</strong></div>
-          <div><span>Headroom</span><strong>{{ lev.headroom_to_bracket|num }} {{ lev.common_currency }}</strong></div>
+          <div><span title="Leverage policy action: increase, decrease, hold, or opportunistic zone.">Action</span><strong class="{{ lev.action }}">{{ lev.action }}</strong></div>
+          <div><span title="Suggested change to Nordnet margin debt to reach the leverage target.">Recommended debt delta</span><strong>{{ lev.recommended_debt_delta|num }} {{ lev.common_currency }}</strong></div>
+          <div><span title="Margin debt divided by gross portfolio value.">Borrowing ratio</span><strong>{{ lev.current_borrowing_ratio_pct|pct }}</strong></div>
+          <div><span title="How much more credit fits inside the current Nordnet interest bracket.">Headroom</span><strong>{{ lev.headroom_to_bracket|num }} {{ lev.common_currency }}</strong></div>
         </div>
         <p class="small muted">{{ lev.reason }}</p>
       </section>
@@ -93,9 +93,9 @@
         {% if snapshot.timing %}
           {% set t = snapshot.timing %}
           <div class="kv">
-            <div><span>Real rate</span><strong class="{{ 'alert' if t.real_rate.active }}">{{ 'ACTIVE' if t.real_rate.active else 'ok' }}</strong></div>
-            <div><span>Credit spread</span><strong class="{{ 'alert' if t.credit_spread.active }}">{{ 'ACTIVE' if t.credit_spread.active else 'ok' }}</strong></div>
-            <div><span>Long vol</span><strong>{{ t.vix.stage or 'idle' }} · {{ t.vix.steps_bought or 0 }}/{{ t.vix.max_steps or 4 }}</strong></div>
+            <div><span title="Negative real-rate timing rule using US 10Y real yield (DFII10).">Real rate</span><strong class="{{ 'alert' if t.real_rate.active }}">{{ 'ACTIVE' if t.real_rate.active else 'ok' }}</strong></div>
+            <div><span title="High-credit-spread timing rule using US HY OAS (BAMLH0A0HYM2).">Credit spread</span><strong class="{{ 'alert' if t.credit_spread.active }}">{{ 'ACTIVE' if t.credit_spread.active else 'ok' }}</strong></div>
+            <div><span title="Long-volatility VIX/ATH model stage and buy-step progress.">Long vol</span><strong>{{ t.vix.stage or 'idle' }} · {{ t.vix.steps_bought or 0 }}/{{ t.vix.max_steps or 4 }}</strong></div>
           </div>
         {% else %}
           <div class="muted small">{{ snapshot.timing_error or 'Timing data unavailable' }}</div>

@@ -7,22 +7,22 @@
   {% set lev = snapshot.leverage %}
   <div class="page-head"><div><h1>Leverage &amp; credit</h1><p class="muted small">{{ lev.provider }} · {{ lev.target_mode or 'fixed' }} target mode</p></div></div>
   <section class="kpi-grid">
-    <div class="kpi"><div class="kpi-label">Current leverage</div><div class="kpi-value">{{ lev.current_leverage|num(2) }}x</div><div class="kpi-sub">target {{ lev.target_leverage|num(2) }}x</div></div>
-    <div class="kpi"><div class="kpi-label">Equity</div><div class="kpi-value">{{ lev.equity|num }}</div><div class="kpi-sub">gross {{ lev.gross_portfolio_value|num }}</div></div>
-    <div class="kpi"><div class="kpi-label">Debt</div><div class="kpi-value">{{ lev.margin_debt|num }}</div><div class="kpi-sub">borrowing {{ lev.current_borrowing_ratio_pct|pct }}</div></div>
-    <div class="kpi"><div class="kpi-label">Bracket limit</div><div class="kpi-value">{{ lev.bracket_credit_limit|num }}</div><div class="kpi-sub">headroom {{ lev.headroom_to_bracket|num }}</div></div>
-    <div class="kpi"><div class="kpi-label">Weighted lending</div><div class="kpi-value">{{ lev.weighted_lending_value_pct|pct(1) }}</div><div class="kpi-sub">basis {{ lev.applied_lending_value_basis }}</div></div>
+    <div class="kpi"><div class="kpi-label" title="Gross portfolio value / equity.">Current leverage</div><div class="kpi-value">{{ lev.current_leverage|num(2) }}x</div><div class="kpi-sub">target {{ lev.target_leverage|num(2) }}x</div></div>
+    <div class="kpi"><div class="kpi-label" title="Securities plus cash minus margin debt.">Equity</div><div class="kpi-value">{{ lev.equity|num }}</div><div class="kpi-sub">gross {{ lev.gross_portfolio_value|num }}</div></div>
+    <div class="kpi"><div class="kpi-label" title="Configured Nordnet margin debt.">Debt</div><div class="kpi-value">{{ lev.margin_debt|num }}</div><div class="kpi-sub">borrowing {{ lev.current_borrowing_ratio_pct|pct }}</div></div>
+    <div class="kpi"><div class="kpi-label" title="Maximum credit allowed by the current Nordnet interest bracket.">Bracket limit</div><div class="kpi-value">{{ lev.bracket_credit_limit|num }}</div><div class="kpi-sub">headroom {{ lev.headroom_to_bracket|num }}</div></div>
+    <div class="kpi"><div class="kpi-label" title="Weighted extended lending value across current holdings.">Weighted lending</div><div class="kpi-value">{{ lev.weighted_lending_value_pct|pct(1) }}</div><div class="kpi-sub">basis {{ lev.applied_lending_value_basis }}</div></div>
   </section>
   <div class="grid-2">
     <section class="panel">
       <div class="panel-head"><h2>Policy</h2></div>
       <div class="kv">
-        <div><span>Action</span><strong class="{{ lev.action }}">{{ lev.action }}</strong></div>
-        <div><span>Recommended debt delta</span><strong>{{ lev.recommended_debt_delta|num }} {{ lev.common_currency }}</strong></div>
-        <div><span>Max leverage at bracket</span><strong>{{ lev.bracket_max_leverage|num(2) if lev.bracket_max_leverage is not none else '—' }}x</strong></div>
-        <div><span>Drawdown from ATH</span><strong>{{ lev.drawdown_from_ath_pct|pct(2) }}</strong></div>
-        <div><span>Drawdown threshold</span><strong>{{ lev.drawdown_threshold_pct|pct(1) }}</strong></div>
-        <div><span>Composition</span><strong>{{ lev.composition_evaluation }}</strong></div>
+        <div><span title="Leverage policy action.">Action</span><strong class="{{ lev.action }}">{{ lev.action }}</strong></div>
+        <div><span title="Suggested change to margin debt to reach target leverage.">Recommended debt delta</span><strong>{{ lev.recommended_debt_delta|num }} {{ lev.common_currency }}</strong></div>
+        <div><span title="Maximum leverage possible at the current bracket credit limit.">Max leverage at bracket</span><strong>{{ lev.bracket_max_leverage|num(2) if lev.bracket_max_leverage is not none else '—' }}x</strong></div>
+        <div><span title="Current drawdown from the unlevered portfolio all-time high.">Drawdown from ATH</span><strong>{{ lev.drawdown_from_ath_pct|pct(2) }}</strong></div>
+        <div><span title="Drawdown threshold for opportunistic leverage behavior.">Drawdown threshold</span><strong>{{ lev.drawdown_threshold_pct|pct(1) }}</strong></div>
+        <div><span title="Whether holdings pass the Nordnet diversification / extended-lending checks.">Composition</span><strong>{{ lev.composition_evaluation }}</strong></div>
       </div>
       <p class="small muted">{{ lev.reason }}</p>
       {% if snapshot.financing_adjustment and snapshot.financing_adjustment.action != 'none' %}
@@ -37,7 +37,7 @@
       {% if lev.positions %}
       <div class="table-wrap">
         <table class="compact">
-          <thead><tr><th>Position</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Lending</th><th class="num">Applied</th></tr></thead>
+          <thead><tr><th title="Holding ticker and name.">Position</th><th class="num" title="Market value in portfolio common currency.">Value</th><th class="num" title="Weight of gross portfolio value.">Weight</th><th class="num" title="Ordinary / extended lending value percentage configured for this holding.">Lending</th><th class="num" title="Lending value percentage actually applied in the leverage model.">Applied</th></tr></thead>
           <tbody>
           {% for pos in lev.positions|sort(attribute='value', reverse=True) %}
             <tr>

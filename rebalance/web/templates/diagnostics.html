@@ -25,7 +25,7 @@
       {% if snapshot.excluded_assets %}
       <div class="table-wrap">
         <table class="compact">
-          <thead><tr><th>Holding</th><th class="num">Current</th><th class="num">Target</th><th class="num">Price</th></tr></thead>
+          <thead><tr><th title="Ticker and fund name.">Holding</th><th class="num" title="Current weight including cash.">Current</th><th class="num" title="Long-term target weight.">Target</th><th class="num" title="Latest fetched price in the listing currency.">Price</th></tr></thead>
           <tbody>
           {% for h in snapshot.excluded_assets %}
             <tr>
@@ -45,7 +45,7 @@
     <div class="panel-head"><h2>Holdings data</h2></div>
     <div class="table-wrap">
       <table class="compact">
-        <thead><tr><th>Ticker</th><th class="num">Price</th><th>Currency</th><th class="num">Current %</th><th class="num">Target %</th><th>Momentum</th></tr></thead>
+        <thead><tr><th>Ticker</th><th class="num" title="Latest fetched price in the listing currency.">Price</th><th>Currency</th><th class="num">Current %</th><th class="num">Target %</th><th>Momentum</th></tr></thead>
         <tbody>
         {% for h in snapshot.holdings %}
           <tr>

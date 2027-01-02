@@ -166,3 +166,5 @@ details.no-action-panel > summary h2 { display: inline; }
 .no-action-row { opacity: 0.55; }
 .no-action-row:hover { opacity: 0.85; }
 .reason-cell { color: var(--muted); font-size: 11px; white-space: normal; max-width: 240px; }
+
+th[title], td[title], span[title], div[title] { cursor: help; }

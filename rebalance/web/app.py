@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from loguru import logger
 
+from rebalance import __version__
 from rebalance.logging_setup import setup_logging
 from rebalance.web.service import load_snapshot, refresh_snapshot
 
@@ -95,6 +96,8 @@ async def _refresh_loop(app: FastAPI) -> None:
             snapshot = load_snapshot()
             should_refresh = _market_open(now)
             if first and snapshot is None:
+                should_refresh = True
+            if snapshot is not None and snapshot.get("version") != __version__:
                 should_refresh = True
             if should_refresh:
                 async with lock:

@@ -6,15 +6,15 @@
   <table class="compact">
     <thead>
       <tr>
-        <th>Trade</th>
-        <th>Holding</th>
-        <th>Reason</th>
-        <th class="num">Δ Units</th>
-        <th class="num">Amount</th>
-        <th class="num">New %</th>
+        <th title="BUY, SELL or no action for this plan.">Trade</th>
+        <th title="Ticker and fund name.">Holding</th>
+        <th title="Why this row is in the plan: band trigger, funding counterparty, target-zero exit, or no action.">Reason</th>
+        <th class="num" title="Number of units to buy (positive) or sell (negative).">Δ Units</th>
+        <th class="num" title="Trade amount converted to the portfolio common currency.">Amount</th>
+        <th class="num" title="Estimated post-trade weight including cash.">New %</th>
         <th class="num" title="The post-trade weight this plan aims for in this specific plan. Not the long-term JSON target.">Effective target %</th>
         <th class="num" title="The portfolio's long-term target weight from the config.">Original target %</th>
-        <th class="num">Fee</th>
+        <th class="num" title="Estimated courtage plus FX conversion fee.">Fee</th>
       </tr>
     </thead>
     <tbody>

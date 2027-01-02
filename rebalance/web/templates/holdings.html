@@ -12,31 +12,31 @@
       <table class="compact sortable">
         <thead>
           <tr>
-            <th>Holding</th>
-            <th class="num">Current</th>
-            <th class="num">Target</th>
-            <th class="num">Vol</th>
-            <th class="num">Lower</th>
-            <th class="num">Upper</th>
-            <th class="num">Tol L/U</th>
-            <th class="num">Dist σ</th>
-            <th class="num">Momentum</th>
-            <th>Band</th>
-            <th>Status</th>
+            <th title="Ticker and fund name.">Holding</th>
+            <th class="num" title="Annualized volatility assumption used for band width (not historical volatility).">Vol</th>
+            <th class="num" title="Lower rebalancing band edge: target × (1 − band_sigma × volatility).">Lower</th>
+            <th class="num" title="Lower tolerance band: 50% of the way from target to the lower band edge. A lower-band breach is bought back up to this level.">Tol L</th>
+            <th class="num" title="Long-term target weight from the portfolio config.">Target</th>
+            <th class="num" title="Upper tolerance band: 50% of the way from target to the upper band edge. An upper-band breach is sold down to this level.">Tol U</th>
+            <th class="num" title="Upper rebalancing band edge: target × (1 + band_sigma × volatility).">Upper</th>
+            <th class="num" title="Current portfolio weight, including cash in the denominator.">Current</th>
+            <th title="Visual band position. The centre mark is target; the left/right edges are the lower/upper band. Bars extending past the edge are outside the band.">Band</th>
+            <th class="num" title="Distance from target in volatility units (sigma): (current − target) / target / volatility. Positive means above target, negative below. Advanced bands trigger at ±2σ.">Dist σ</th>
+            <th class="num" title="Momentum score: average return over 1, 3, 6, 9 and 12 months. Used to choose funding counterparties.">Momentum</th>
+            <th title="Rebalance status: SELL = above upper band, BUY = below lower band, OK = inside band.">Status</th>
           </tr>
         </thead>
         <tbody>
         {% for h in snapshot.holdings|sort(attribute='current_pct', reverse=True) %}
           <tr class="{{ 'triggered' if h.triggered }}">
             <td><div class="ticker">{{ h.ticker }}</div><div class="name">{{ h.name }}</div></td>
-            <td class="num">{{ h.current_pct|pct }}</td>
-            <td class="num">{{ h.target_pct|pct }}</td>
             <td class="num">{{ h.volatility_pct|pct(1) }}</td>
             <td class="num">{{ h.lower_band|pct(2) }}</td>
+            <td class="num">{{ h.lower_tolerance|pct(2) }}</td>
+            <td class="num">{{ h.target_pct|pct }}</td>
+            <td class="num">{{ h.upper_tolerance|pct(2) }}</td>
             <td class="num">{{ h.upper_band|pct(2) }}</td>
-            <td class="num">{{ h.lower_tolerance|pct(2) }} / {{ h.upper_tolerance|pct(2) }}</td>
-            <td class="num">{{ h.distance_sigma|num(1) if h.distance_sigma is not none else '—' }}</td>
-            <td class="num">{{ (h.momentum * 100)|num(1) ~ '%' if h.momentum is not none else '—' }}</td>
+            <td class="num">{{ h.current_pct|pct }}</td>
             <td class="band-cell">
               {% set pos = band_position_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) %}
               <div class="band-track">
@@ -44,6 +44,8 @@
                 <span class="band-fill {{ 'over' if h.direction == 'above' else 'under' if h.direction == 'below' else '' }}" style="width: {{ band_width_pct(h.current_pct, h.target_pct, h.lower_band, h.upper_band) }}%; {{ 'right: 50%' if pos < 0 else 'left: 50%' }}"></span>
               </div>
             </td>
+            <td class="num" title="Distance from target in sigma: {{ h.distance_sigma|num(2) if h.distance_sigma is not none else 'n/a' }}">{{ h.distance_sigma|num(1) if h.distance_sigma is not none else '—' }}</td>
+            <td class="num">{{ (h.momentum * 100)|num(1) ~ '%' if h.momentum is not none else '—' }}</td>
             <td>
               {% if h.direction == 'above' %}<span class="badge badge-sell">SELL</span>
               {% elif h.direction == 'below' %}<span class="badge badge-buy">BUY</span>
@@ -61,7 +63,7 @@
     <div class="panel-head"><h2>Excluded from rebalancing</h2></div>
     <div class="table-wrap">
       <table class="compact">
-        <thead><tr><th>Holding</th><th class="num">Current</th><th class="num">Target</th><th>Note</th></tr></thead>
+        <thead><tr><th title="Ticker and fund name.">Holding</th><th class="num" title="Current weight including cash.">Current</th><th class="num" title="Long-term target weight.">Target</th><th title="Why this asset is not included in band checks or trade planning.">Note</th></tr></thead>
         <tbody>
         {% for h in snapshot.excluded_assets %}
           <tr>

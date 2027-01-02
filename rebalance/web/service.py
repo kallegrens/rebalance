@@ -11,6 +11,7 @@ from typing import Any
 
 from loguru import logger
 
+from rebalance import __version__
 from rebalance.band_checker import band_settings_by_ticker, check_bands
 from rebalance.band_rendering import build_band_rebalance_report
 from rebalance.band_targets import (
@@ -298,6 +299,7 @@ def build_snapshot(
 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
+        "version": __version__,
         "portfolio": {
             "name": getattr(config, "name", None),
             "path": portfolio_path,
