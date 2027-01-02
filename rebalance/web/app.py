@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -93,14 +93,10 @@ async def _refresh_loop(app: FastAPI) -> None:
         try:
             now = datetime.now(STOCKHOLM)
             snapshot = load_snapshot()
-            stale = snapshot is None
-            if snapshot is not None:
-                try:
-                    generated = datetime.fromisoformat(snapshot["generated_at"])
-                    stale = (datetime.now(UTC) - generated).total_seconds() > interval
-                except (KeyError, ValueError):
-                    stale = True
-            if first or stale or _market_open(now):
+            should_refresh = _market_open(now)
+            if first and snapshot is None:
+                should_refresh = True
+            if should_refresh:
                 async with lock:
                     await asyncio.to_thread(
                         refresh_snapshot,
