@@ -54,6 +54,59 @@ def _fetch_fred_last(series_id: str) -> float | None:
     return None
 
 
+def _parse_fred_history(text: str, days: int) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in text.splitlines()[1:]:
+        parts = line.strip().split(",")
+        if len(parts) < 2:
+            continue
+        date, value = parts[0].strip(), parts[1].strip()
+        if value in {"", ".", "NA"}:
+            continue
+        try:
+            rows.append({"date": date, "value": float(value)})
+        except ValueError:
+            continue
+    return rows[-days:] if days > 0 else rows
+
+
+def _fetch_fred_history(series_id: str, days: int = 365) -> list[dict[str, Any]]:
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    response = requests.get(url, timeout=20)
+    response.raise_for_status()
+    return _parse_fred_history(response.text, days)
+
+
+def _fetch_vix_history(days: int = 365) -> list[dict[str, Any]]:
+    history = yf.Ticker(VIX_TICKER).history(period="2y", auto_adjust=True)
+    if history is None or history.empty:
+        return []
+    close = history["Close"].dropna()
+    rows = [
+        {"date": index.date().isoformat(), "value": float(value)}
+        for index, value in close.items()
+    ]
+    return rows[-days:] if days > 0 else rows
+
+
+def fetch_indicator_history(days: int = 365) -> dict[str, list[dict[str, Any]]]:
+    result: dict[str, list[dict[str, Any]]] = {
+        "real_yield_10y": [],
+        "hy_spread": [],
+        "vix": [],
+    }
+    for key, fetcher in (
+        ("real_yield_10y", lambda: _fetch_fred_history(REAL_YIELD_TICKER, days)),
+        ("hy_spread", lambda: _fetch_fred_history(HY_SPREAD_TICKER, days)),
+        ("vix", lambda: _fetch_vix_history(days)),
+    ):
+        try:
+            result[key] = fetcher()
+        except Exception as exc:  # noqa: BLE001 - best-effort external data
+            logger.debug("Timing history {} fetch failed: {}", key, exc)
+    return result
+
+
 def _fetch_vix_indicators() -> dict[str, float | None]:
     history = yf.Ticker(VIX_TICKER).history(period="5d", auto_adjust=True)
     if history is None or history.empty:

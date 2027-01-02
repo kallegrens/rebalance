@@ -28,7 +28,8 @@ from rebalance.momentum import compute_momentum_scores
 from rebalance.notifications import notify_leverage_action, notify_rebalance_trigger
 from rebalance.rebalance_view import build_rebalance_view, excluded_tickers_from_config
 from rebalance.state import should_notify_trigger, state_path
-from rebalance.timing import evaluate_timing_rules
+from rebalance.timing import evaluate_timing_rules, fetch_indicator_history
+from rebalance.web.charts import build_chart
 
 
 def snapshot_path() -> Path:
@@ -112,6 +113,7 @@ def categorize_plan_rows(
             reason = "No action"
         item["category"] = category
         item["reason"] = reason
+        item["configured_target_pct"] = target
         enriched.append(item)
     return enriched
 
@@ -148,6 +150,8 @@ def build_snapshot(
 
     timing = None
     timing_error = None
+    timing_history: dict[str, list[dict[str, Any]]] = {}
+    timing_charts: dict[str, Any] = {}
     if include_timing:
         try:
             reference_value = sum(
@@ -159,6 +163,35 @@ def build_snapshot(
                 portfolio_value=reference_value,
                 fetch=True,
             )
+            timing_history = fetch_indicator_history()
+            timing_charts = {
+                "real_yield_10y": build_chart(
+                    timing_history.get("real_yield_10y", []),
+                    [
+                        {
+                            "label": "Activate < -0.75%",
+                            "value": -0.75,
+                            "kind": "activate",
+                        },
+                        {"label": "Reset > +0.75%", "value": 0.75, "kind": "reset"},
+                    ],
+                ),
+                "hy_spread": build_chart(
+                    timing_history.get("hy_spread", []),
+                    [
+                        {"label": "Activate > 10%", "value": 10.0, "kind": "activate"},
+                        {"label": "Reset < 3.7%", "value": 3.7, "kind": "reset"},
+                    ],
+                ),
+                "vix": build_chart(
+                    timing_history.get("vix", []),
+                    [
+                        {"label": "Buy < 20", "value": 20.0, "kind": "reset"},
+                        {"label": "Half > 30", "value": 30.0, "kind": "activate"},
+                        {"label": "Sell all > 45", "value": 45.0, "kind": "activate"},
+                    ],
+                ),
+            }
         except Exception as exc:  # noqa: BLE001
             timing_error = str(exc)
             logger.warning("Timing rule evaluation failed: {}", exc)
@@ -316,6 +349,8 @@ def build_snapshot(
         "leverage": leverage,
         "financing_adjustment": financing_adjustment,
         "timing": timing,
+        "timing_history": timing_history,
+        "timing_charts": timing_charts,
         "timing_error": timing_error,
         "momentum_error": momentum_error,
         "plan_preview": plan_preview,

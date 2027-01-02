@@ -168,3 +168,11 @@ details.no-action-panel > summary h2 { display: inline; }
 .reason-cell { color: var(--muted); font-size: 11px; white-space: normal; max-width: 240px; }
 
 th[title], td[title], span[title], div[title] { cursor: help; }
+
+.chart { width: 100%; height: 150px; display: block; margin-top: 8px; overflow: visible; }
+.chart-area { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chart-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart .threshold { stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.chart .threshold-activate { stroke: var(--red); }
+.chart .threshold-reset { stroke: var(--green); }
+.chart-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; margin-top: 2px; }

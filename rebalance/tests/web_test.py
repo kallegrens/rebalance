@@ -1,4 +1,5 @@
 from rebalance.web.app import _band_position_pct, _band_width_pct, _fmt_num, _fmt_pct
+from rebalance.web.charts import build_chart
 from rebalance.web.service import categorize_plan_rows
 
 
@@ -45,3 +46,25 @@ def test_categorize_plan_rows_marks_triggers_funding_and_no_action():
     assert by_ticker["IDLE"]["category"] == "no_action"
     assert by_ticker["EXIT"]["category"] == "trigger"
     assert by_ticker["EXIT"]["reason"] == "Target-zero exit"
+
+
+def test_build_chart_geometry_and_thresholds():
+    chart = build_chart(
+        [
+            {"date": "2026-01-01", "value": 1.0},
+            {"date": "2026-01-02", "value": 3.0},
+            {"date": "2026-01-03", "value": 2.0},
+        ],
+        [{"label": "Reset", "value": 1.5, "kind": "reset"}],
+    )
+    assert chart["path"].startswith("M ")
+    assert chart["area"].endswith("Z")
+    assert len(chart["thresholds"]) == 1
+    assert chart["thresholds"][0]["label"] == "Reset"
+    assert chart["last_value"] == 2.0
+
+
+def test_build_chart_empty_series():
+    chart = build_chart([], [])
+    assert chart["path"] == ""
+    assert chart["last_value"] is None

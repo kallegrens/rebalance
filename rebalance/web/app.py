@@ -118,15 +118,24 @@ async def _refresh_loop(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.refresh_lock = asyncio.Lock()
-    task = asyncio.create_task(_refresh_loop(app))
+    refresh_disabled = os.environ.get("REBALANCE_WEB_DISABLE_REFRESH", "0") not in {
+        "0",
+        "false",
+        "False",
+        "",
+    }
+    task = None
+    if not refresh_disabled:
+        task = asyncio.create_task(_refresh_loop(app))
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="Rebalance", lifespan=lifespan)

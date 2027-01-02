@@ -28,7 +28,7 @@
         <td class="num">{{ row.amount_common_currency|num }} {{ row.amount_common_currency_currency }}</td>
         <td class="num">{{ row.new_pct|pct }}</td>
         <td class="num">{{ row.effective_target_pct|pct }}</td>
-        <td class="num">{{ row.original_target_pct|pct if row.original_target_pct is not none else '—' }}</td>
+        <td class="num">{{ (row.original_target_pct if row.original_target_pct is not none else row.configured_target_pct)|pct }}</td>
         <td class="num">{{ row.fee_common_currency|num }}</td>
       </tr>
     {% endfor %}

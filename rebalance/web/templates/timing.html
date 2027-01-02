@@ -1,42 +1,66 @@
 {% extends "base.html" %}
 {% block title %}Timing{% endblock %}
 {% block content %}
+{% macro chart_svg(chart) %}
+  {% if chart and chart.path %}
+    <svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Historical indicator chart">
+      <path class="chart-area" d="{{ chart.area }}"></path>
+      <path class="chart-line" d="{{ chart.path }}"></path>
+      {% for line in chart.thresholds %}
+        <line class="threshold threshold-{{ line.kind }}" x1="{{ chart.padding }}" x2="{{ chart.width - chart.padding }}" y1="{{ line.y|num(2) }}" y2="{{ line.y|num(2) }}"></line>
+      {% endfor %}
+    </svg>
+    <div class="chart-meta">
+      <span>{{ chart.first_date }} → {{ chart.last_date }}</span>
+      <span>Latest {{ chart.last_value|num(2) }}</span>
+    </div>
+  {% else %}
+    <div class="muted small">History unavailable.</div>
+  {% endif %}
+{% endmacro %}
+
 {% if not snapshot %}
   <div class="empty">Snapshot is loading.</div>
 {% else %}
   <div class="page-head"><div><h1>Timing rules</h1><p class="muted small">Macro triggers and long-volatility model state</p></div></div>
   {% if snapshot.timing %}
     {% set t = snapshot.timing %}
+    {% set charts = snapshot.timing_charts or {} %}
     <div class="grid-3">
       <section class="panel">
-        <div class="panel-head"><h2>Real rate</h2></div>
+        <div class="panel-head"><h2>Real rate</h2><span class="badge {{ 'badge-sell' if t.real_rate.active else 'badge-ok' }}">{{ 'ACTIVE' if t.real_rate.active else 'OK' }}</span></div>
         <div class="kv">
-          <div><span title="Current state of this timing rule (active or ok).">Status</span><strong class="{{ 'alert' if t.real_rate.active }}">{{ 'ACTIVE' if t.real_rate.active else 'OK' }}</strong></div>
           <div><span title="US 10-year real yield from FRED series DFII10.">DFII10</span><strong>{{ t.real_rate.real_yield_10y|num(2) }}%</strong></div>
-          <div><span title="Activation and reset thresholds for this rule.">Trigger</span><strong>&lt; -0.75% / &gt; +0.75%</strong></div>
+          <div><span title="Rule activates when DFII10 falls below this level.">Activate</span><strong>DFII10 &lt; −0.75%</strong></div>
+          <div><span title="Rule resets when DFII10 rises above this level.">Reset</span><strong>DFII10 &gt; +0.75%</strong></div>
         </div>
+        {{ chart_svg(charts.get('real_yield_10y')) }}
         {% if t.real_rate.swaps %}<ul class="warnings">{% for s in t.real_rate.swaps %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
       </section>
       <section class="panel">
-        <div class="panel-head"><h2>Credit spread</h2></div>
+        <div class="panel-head"><h2>Credit spread</h2><span class="badge {{ 'badge-sell' if t.credit_spread.active else 'badge-ok' }}">{{ 'ACTIVE' if t.credit_spread.active else 'OK' }}</span></div>
         <div class="kv">
-          <div><span title="Current state of this timing rule (active or ok).">Status</span><strong class="{{ 'alert' if t.credit_spread.active }}">{{ 'ACTIVE' if t.credit_spread.active else 'OK' }}</strong></div>
           <div><span title="US high-yield option-adjusted spread from FRED series BAMLH0A0HYM2.">HY OAS</span><strong>{{ t.credit_spread.hy_spread|num(2) }}%</strong></div>
-          <div><span title="Activation and reset thresholds for this rule.">Trigger</span><strong>&gt; 10% / &lt; 3.7%</strong></div>
+          <div><span title="Rule activates when HY OAS rises above this level.">Activate</span><strong>HY OAS &gt; 10.0%</strong></div>
+          <div><span title="Rule resets when HY OAS falls below this level.">Reset</span><strong>HY OAS &lt; 3.7%</strong></div>
         </div>
+        {{ chart_svg(charts.get('hy_spread')) }}
         {% if t.credit_spread.swaps %}<ul class="warnings">{% for s in t.credit_spread.swaps %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
       </section>
       <section class="panel">
-        <div class="panel-head"><h2>Long volatility</h2></div>
+        <div class="panel-head"><h2>Long volatility</h2><span class="badge badge-ok">{{ t.vix.stage or 'idle' }}</span></div>
         {% set v = t.vix %}
         <div class="kv">
-          <div><span title="Long-volatility model stage: idle, buy, half_sold, or fully_sold.">Stage</span><strong>{{ v.stage or 'idle' }}</strong></div>
           <div><span title="Number of 1%-step buys completed in the current cycle.">Steps</span><strong>{{ v.steps_bought or 0 }} / {{ v.max_steps or 4 }}</strong></div>
           <div><span title="Model long-vol allocation implied by completed buy steps.">Suggested allocation</span><strong>{{ v.suggested_allocation_pct|pct(1) if v.suggested_allocation_pct is defined else '—' }}</strong></div>
           <div><span title="Latest daily VIX close, high and low used by the signal rules.">VIX close / high / low</span><strong>{{ v.vix|num(2) if v.vix is not none else '—' }} / {{ v.vix_high|num(2) if v.vix_high is not none else '—' }} / {{ v.vix_low|num(2) if v.vix_low is not none else '—' }}</strong></div>
           <div><span title="Reference unlevered portfolio value at the all-time-high reference date.">Reference ATH</span><strong>{{ v.ath_value|num }}</strong></div>
           <div><span title="Peak portfolio value since the long-vol buy cycle started.">Cycle peak</span><strong>{{ v.peak_value|num }}</strong></div>
+          <div><span title="Initial buy step: portfolio > +7% from ATH reference and VIX low <20 (or VIX low <12).">Buy step</span><strong>+7% &amp; VIX &lt; 20 (or &lt; 12)</strong></div>
+          <div><span title="Halve long-vol position: portfolio -4% from cycle peak and VIX high >30 (or >40).">Halve</span><strong>−4% &amp; VIX &gt; 30 (or &gt; 40)</strong></div>
+          <div><span title="Sell the long-vol position: portfolio -7% from cycle peak and VIX high >45 (or >60).">Sell all</span><strong>−7% &amp; VIX &gt; 45 (or &gt; 60)</strong></div>
         </div>
+        {{ chart_svg(charts.get('vix')) }}
         {% if v.signals %}<p class="small"><strong>Signals:</strong> {{ v.signals|join(', ') }}</p>{% endif %}
       </section>
     </div>
